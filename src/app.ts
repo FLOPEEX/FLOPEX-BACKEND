@@ -2,7 +2,6 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
-import swaggerUi from "swagger-ui-express";
 import { env } from "./config/env";
 import { errorHandler } from "./middleware/errorHandler";
 import { NotFoundError } from "./lib/errors";
@@ -30,7 +29,35 @@ app.use(morgan(env.NODE_ENV === "development" ? "dev" : "combined"));
 app.get("/health", (_req, res) => res.json({ status: "ok" }));
 
 app.get("/docs/openapi.json", (_req, res) => res.json(openapiDocument));
-app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapiDocument));
+
+// Hand-rolled instead of swagger-ui-express: that package serves its JS/CSS
+// from files inside node_modules/swagger-ui-dist via express.static(), which
+// Vercel's serverless function bundler doesn't reliably trace/include —
+// resulting in a blank page in production. Loading the same assets from a
+// CDN sidesteps the whole class of bug (no local filesystem dependency at
+// all), and works identically in dev, on Render, and on Vercel.
+app.get("/docs", (_req, res) => {
+  res.type("html").send(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Flopex API Docs</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script>
+    window.onload = () => {
+      window.ui = SwaggerUIBundle({
+        url: "/docs/openapi.json",
+        dom_id: "#swagger-ui",
+      });
+    };
+  </script>
+</body>
+</html>`);
+});
 
 app.use("/auth", authRoutes);
 app.use("/users", usersRoutes);
