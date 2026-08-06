@@ -1,0 +1,250 @@
+generator client {
+  provider      = "prisma-client-js"
+  // "native" for local dev, "rhel-openssl-3.0.x" for Vercel's Lambda runtime,
+  // "debian-openssl-3.0.x" covers Render's default build image.
+  binaryTargets = ["native", "rhel-openssl-3.0.x", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum ActiveRole {
+  WORKER
+  HIRER
+}
+
+enum JobStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  COUNTERED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum NotificationType {
+  NEW_REQUEST
+  STATUS_CHANGE
+  NEW_MESSAGE
+  RATING_RECEIVED
+  ACCOUNT_SUSPENDED
+}
+
+enum DevicePlatform {
+  ANDROID
+}
+
+// ---------------------------------------------------------------------------
+// Identity & Profiles
+// ---------------------------------------------------------------------------
+
+model User {
+  id          String   @id @default(uuid())
+  firebaseUid String   @unique @map("firebase_uid")
+  email       String   @unique
+  authProvider String  @map("auth_provider")
+  isAdmin     Boolean  @default(false) @map("is_admin")
+  isSuspended Boolean  @default(false) @map("is_suspended")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  profile        Profile?
+  location       Location?
+  deviceTokens   DeviceToken[]
+  notifications  Notification[]
+  sentMessages   Message[]        @relation("MessageSender")
+  reportsFiled   Report[]         @relation("ReportsFiled")
+  reportsAgainst Report[]         @relation("ReportsAgainst")
+
+  @@map("users")
+}
+
+model Profile {
+  id         String     @id @default(uuid())
+  userId     String     @unique @map("user_id")
+  activeRole ActiveRole @map("active_role")
+  name       String
+  photoUrl   String?    @map("photo_url")
+  createdAt  DateTime   @default(now()) @map("created_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workerDetails WorkerDetails?
+  hirerDetails  HirerDetails?
+
+  @@map("profiles")
+}
+
+model WorkerDetails {
+  id               String   @id @default(uuid())
+  profileId        String   @unique @map("profile_id")
+  profession       String
+  experienceLevel  String   @map("experience_level")
+  availability     String
+  bio              String?
+  expectedRate     Decimal? @map("expected_rate") @db.Decimal(12, 2)
+  avgRating        Decimal  @default(0) @map("avg_rating") @db.Decimal(3, 2)
+  ratingCount      Int      @default(0) @map("rating_count")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profession])
+  @@map("worker_details")
+}
+
+model HirerDetails {
+  id            String   @id @default(uuid())
+  profileId     String   @unique @map("profile_id")
+  locationLabel String?  @map("location_label")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@map("hirer_details")
+}
+
+/// `geog` (geography(Point,4326)) is added by the hand-written migration
+/// 0002_enable_postgis_location_geog and kept in sync via a DB trigger on
+/// lat/lng — see prisma/migrations/0002_enable_postgis_location_geog/migration.sql.
+/// It is declared Unsupported so Prisma never tries to manage it; all reads/writes
+/// of that column go through raw SQL in discovery.service.ts.
+model Location {
+  id        String   @id @default(uuid())
+  userId    String   @unique @map("user_id")
+  lat       Float
+  lng       Float
+  geog      Unsupported("geography(Point,4326)")?
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("locations")
+}
+
+model DeviceToken {
+  id         String         @id @default(uuid())
+  userId     String         @map("user_id")
+  fcmToken   String         @unique @map("fcm_token")
+  platform   DevicePlatform @default(ANDROID)
+  createdAt  DateTime       @default(now()) @map("created_at")
+  lastSeenAt DateTime       @updatedAt @map("last_seen_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("device_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// Job Request Lifecycle
+// ---------------------------------------------------------------------------
+
+model JobRequest {
+  id                String    @id @default(uuid())
+  hirerId           String    @map("hirer_id")
+  workerId          String    @map("worker_id")
+  description       String
+  budget            Decimal   @db.Decimal(12, 2)
+  currentBudget     Decimal   @map("current_budget") @db.Decimal(12, 2)
+  timeframe         String
+  locationLabel     String?   @map("location_label")
+  status            JobStatus @default(PENDING)
+  hirerConfirmedAt  DateTime? @map("hirer_confirmed_at")
+  workerConfirmedAt DateTime? @map("worker_confirmed_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  statusEvents JobStatusEvent[]
+  messages     Message[]
+  ratings      Rating[]
+  reports      Report[]
+
+  @@index([hirerId])
+  @@index([workerId])
+  @@index([status])
+  @@map("job_requests")
+}
+
+model JobStatusEvent {
+  id           String    @id @default(uuid())
+  jobRequestId String    @map("job_request_id")
+  status       JobStatus
+  changedBy    String    @map("changed_by")
+  metadata     Json?
+  changedAt    DateTime  @default(now()) @map("changed_at")
+
+  jobRequest JobRequest @relation(fields: [jobRequestId], references: [id], onDelete: Cascade)
+
+  @@index([jobRequestId])
+  @@map("job_status_events")
+}
+
+model Message {
+  id           String   @id @default(uuid())
+  jobRequestId String   @map("job_request_id")
+  senderId     String   @map("sender_id")
+  body         String
+  sentAt       DateTime @default(now()) @map("sent_at")
+
+  jobRequest JobRequest @relation(fields: [jobRequestId], references: [id], onDelete: Cascade)
+  sender     User       @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([jobRequestId, sentAt])
+  @@map("messages")
+}
+
+model Rating {
+  id           String   @id @default(uuid())
+  jobRequestId String   @map("job_request_id")
+  raterId      String   @map("rater_id")
+  rateeId      String   @map("ratee_id")
+  stars        Int
+  comment      String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  jobRequest JobRequest @relation(fields: [jobRequestId], references: [id], onDelete: Cascade)
+
+  @@unique([jobRequestId, raterId])
+  @@index([rateeId])
+  @@map("ratings")
+}
+
+model Report {
+  id           String   @id @default(uuid())
+  reporterId   String   @map("reporter_id")
+  reportedId   String   @map("reported_id")
+  jobRequestId String?  @map("job_request_id")
+  reason       String
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  reporter   User        @relation("ReportsFiled", fields: [reporterId], references: [id], onDelete: Cascade)
+  reported   User        @relation("ReportsAgainst", fields: [reportedId], references: [id], onDelete: Cascade)
+  jobRequest JobRequest? @relation(fields: [jobRequestId], references: [id], onDelete: SetNull)
+
+  @@index([reportedId])
+  @@map("reports")
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String           @map("user_id")
+  type      NotificationType
+  payload   Json
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+  @@map("notifications")
+}

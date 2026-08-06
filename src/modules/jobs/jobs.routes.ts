@@ -1,0 +1,29 @@
+import { Router } from "express";
+import { authenticate } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { asyncHandler } from "../../lib/asyncHandler";
+import * as controller from "./jobs.controller";
+import {
+  cancelJobSchema,
+  createJobRequestSchema,
+  listJobsQuerySchema,
+  respondToJobSchema,
+} from "./jobs.schemas";
+
+const router = Router();
+router.use(authenticate);
+
+router.post("/", validate(createJobRequestSchema), asyncHandler(controller.postJob));
+router.get("/", validate(listJobsQuerySchema, "query"), asyncHandler(controller.getJobs));
+router.get("/:id", asyncHandler(controller.getJob));
+
+router.post(
+  "/:id/respond",
+  validate(respondToJobSchema),
+  asyncHandler(controller.postRespond),
+);
+router.post("/:id/start", asyncHandler(controller.postStart));
+router.post("/:id/cancel", validate(cancelJobSchema), asyncHandler(controller.postCancel));
+router.post("/:id/confirm-completion", asyncHandler(controller.postConfirmCompletion));
+
+export default router;

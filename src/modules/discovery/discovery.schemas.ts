@@ -1,0 +1,17 @@
+import { z } from "zod";
+
+export const upsertLocationSchema = z.object({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+});
+
+// FR-DIS-01/02/03/04: map+list share this query; radius in km, profession
+// filter must work at MVP (FR-DIS-04), rating filter can slip.
+export const nearbyWorkersQuerySchema = z.object({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  radiusKm: z.coerce.number().positive().max(200).default(25),
+  profession: z.string().trim().min(1).max(80).optional(),
+  minRating: z.coerce.number().min(0).max(5).optional(),
+  limit: z.coerce.number().int().positive().max(100).default(50),
+});
