@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { firebaseAuth } from "../config/firebase";
-import { prisma } from "../config/db";
+import { upsertUser } from "../modules/auth/auth.service";
 import { UnauthorizedError, ForbiddenError } from "../lib/errors";
 
 /**
@@ -21,15 +21,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       throw new UnauthorizedError("Firebase account has no email on file");
     }
 
-    const user = await prisma.user.upsert({
-      where: { firebaseUid: decoded.uid },
-      update: {},
-      create: {
-        firebaseUid: decoded.uid,
-        email: decoded.email,
-        authProvider: decoded.firebase.sign_in_provider,
-      },
-    });
+    const user = await upsertUser(decoded.uid, decoded.email, decoded.firebase.sign_in_provider);
 
     // FR-ADM-02: suspension blocks creating/accepting new job requests only
     // (enforced at the point of those specific mutations in jobs.service.ts)

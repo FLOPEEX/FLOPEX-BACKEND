@@ -3,7 +3,7 @@
   "info": {
     "title": "Flopex API",
     "version": "0.1.0",
-    "description": "Zero-budget MVP backend for Flopex, a location-based job marketplace. Every route except /health requires a Firebase ID token as a Bearer token — click \"Authorize\" and paste one to use \"Try it out\" below. See docs/flopex-prd-frd.md in the repo for the full product spec.\n"
+    "description": "Zero-budget MVP backend for Flopex, a location-based job marketplace. Every route except /health and the public /auth endpoints (signup, login, refresh-token, forgot-password) requires a Firebase ID token as a Bearer token — click \"Authorize\" and paste one to use \"Try it out\" below. See docs/flopex-prd-frd.md in the repo for the full product spec.\n"
   },
   "servers": [
     {
@@ -67,6 +67,127 @@
               }
             }
           }
+        }
+      }
+    },
+    "/auth/signup": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Email/password sign-up",
+        "description": "FR-AUTH-02 — creates the Firebase account directly and upserts the matching User row, returning tokens in the same response.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SignupInput" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Account created",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AuthResult" }
+              }
+            }
+          },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Email/password login",
+        "description": "FR-AUTH-02 — verifies credentials via the Identity Toolkit REST API and returns a fresh token pair.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LoginInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AuthResult" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/auth/refresh-token": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Exchange a refresh token for a new ID token",
+        "description": "FR-AUTH-03 — session persistence without re-entering credentials.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RefreshTokenInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Tokens" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/auth/forgot-password": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Request a password reset email",
+        "description": "Always responds 200 regardless of whether the email exists, to avoid account enumeration.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ForgotPasswordInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "message": { "type": "string" } }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Revoke all refresh tokens for the current user",
+        "description": "Server-side half of logout for a token-based scheme — the client discards its local copy of the token as usual.",
+        "responses": {
+          "204": { "description": "No Content" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
         }
       }
     },
@@ -1189,6 +1310,62 @@
           "IN_PROGRESS",
           "COMPLETED",
           "CANCELLED"
+        ]
+      },
+      "SignupInput": {
+        "type": "object",
+        "required": ["email", "password"],
+        "properties": {
+          "email": { "type": "string", "format": "email" },
+          "password": { "type": "string", "minLength": 8 }
+        }
+      },
+      "LoginInput": {
+        "type": "object",
+        "required": ["email", "password"],
+        "properties": {
+          "email": { "type": "string", "format": "email" },
+          "password": { "type": "string" }
+        }
+      },
+      "RefreshTokenInput": {
+        "type": "object",
+        "required": ["refreshToken"],
+        "properties": {
+          "refreshToken": { "type": "string" }
+        }
+      },
+      "ForgotPasswordInput": {
+        "type": "object",
+        "required": ["email"],
+        "properties": {
+          "email": { "type": "string", "format": "email" }
+        }
+      },
+      "Tokens": {
+        "type": "object",
+        "properties": {
+          "idToken": { "type": "string" },
+          "refreshToken": { "type": "string" },
+          "expiresIn": { "type": "string" }
+        }
+      },
+      "AuthResult": {
+        "allOf": [
+          { "$ref": "#/components/schemas/Tokens" },
+          {
+            "type": "object",
+            "properties": {
+              "user": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "format": "uuid" },
+                  "email": { "type": "string", "format": "email" },
+                  "isAdmin": { "type": "boolean" }
+                }
+              }
+            }
+          }
         ]
       },
       "Me": {
