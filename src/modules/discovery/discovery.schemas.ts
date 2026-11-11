@@ -27,3 +27,14 @@ export const nearbyClientsQuerySchema = z.object({
   activeWithinDays: z.coerce.number().int().positive().max(365).default(30),
   limit: z.coerce.number().int().positive().max(100).default(50),
 });
+
+// Worker-side map feed: one pin per job — every OPEN job nearby plus any
+// active request sent directly to this worker.
+export const nearbyJobsQuerySchema = z.object({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  radiusKm: z.coerce.number().positive().max(200).default(25),
+  // Open jobs older than this are hidden — a week-old "fix my tap today" is noise.
+  postedWithinDays: z.coerce.number().int().positive().max(365).default(30),
+  limit: z.coerce.number().int().positive().max(100).default(50),
+});

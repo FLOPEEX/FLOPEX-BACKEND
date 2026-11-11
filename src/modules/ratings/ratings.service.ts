@@ -19,7 +19,12 @@ export async function createRating(
     if (job.hirerId !== raterId && job.workerId !== raterId) {
       throw new ForbiddenError("You are not a party to this job request");
     }
-    if (job.status !== JobStatus.COMPLETED || !job.hirerConfirmedAt || !job.workerConfirmedAt) {
+    if (
+      job.status !== JobStatus.COMPLETED ||
+      !job.workerId ||
+      !job.hirerConfirmedAt ||
+      !job.workerConfirmedAt
+    ) {
       throw new ConflictError(
         "Rating unlocks only after both parties have confirmed job completion",
       );

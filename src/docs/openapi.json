@@ -603,6 +603,89 @@
         }
       }
     },
+    "/discovery/jobs": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Job pins for the worker-side map",
+        "description": "One pin per job: every OPEN job within the radius (posted within postedWithinDays) plus your active direct requests (PENDING/COUNTERED/ACCEPTED/IN_PROGRESS). Direct requests come first, then by distance. Tap a pin to open GET /jobs/{jobId}. Coordinates are approximated to ~1.1 km and distanceKm rounded to 0.5 km.",
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double",
+              "minimum": -90,
+              "maximum": 90
+            }
+          },
+          {
+            "name": "lng",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double",
+              "minimum": -180,
+              "maximum": 180
+            }
+          },
+          {
+            "name": "radiusKm",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "format": "double",
+              "default": 25,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "postedWithinDays",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 30,
+              "minimum": 1,
+              "maximum": 365
+            },
+            "description": "Hide OPEN jobs posted longer ago than this"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/NearbyJob"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/jobs": {
       "post": {
         "tags": [
@@ -856,6 +939,187 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/jobs/{id}/apply": {
+      "post": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Apply to an OPEN job (worker)",
+        "description": "Optionally name your own price. Re-applying updates a pending application or revives a withdrawn one. Requires a worker profile; the client gets a NEW_APPLICATION notification.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyToJobInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobApplication"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Withdraw your pending application",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobApplication"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/jobs/{id}/applications": {
+      "get": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "List applicants for your OPEN job (client)",
+        "description": "Withdrawn applications are excluded. Oldest first.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "applications": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/JobApplicant"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/jobs/{id}/applications/{applicationId}/select": {
+      "post": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Select an applicant (client)",
+        "description": "Assigns the job to that worker and moves it straight to ACCEPTED at the worker's asking price (or the posted budget). All other pending applications become REJECTED. From here the normal start / confirm-completion / ratings flow applies.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobId"
+          },
+          {
+            "name": "applicationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRequest"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/jobs/applications/mine": {
+      "get": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "List your applications (worker)",
+        "description": "Every open job you have applied to, newest activity first, with a summary of the job.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "applications": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/JobApplication"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1385,7 +1649,9 @@
       },
       "JobStatus": {
         "type": "string",
+        "description": "OPEN = posted to all nearby workers with no worker assigned yet.",
         "enum": [
+          "OPEN",
           "PENDING",
           "ACCEPTED",
           "REJECTED",
@@ -1793,10 +2059,89 @@
           }
         }
       },
+      "NearbyJob": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "DIRECT"
+            ],
+            "description": "OPEN = posted to everyone (apply); DIRECT = sent to you (respond)"
+          },
+          "jobStatus": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "description": {
+            "type": "string"
+          },
+          "budget": {
+            "type": "number",
+            "description": "Current budget (reflects counter-offers)"
+          },
+          "timeframe": {
+            "type": "string"
+          },
+          "locationLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "postedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "clientPhotoUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "clientJobsCompleted": {
+            "type": "integer"
+          },
+          "applicantCount": {
+            "type": "integer",
+            "description": "Pending applications (OPEN jobs)"
+          },
+          "myApplicationStatus": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "PENDING",
+              "SELECTED",
+              "REJECTED",
+              "WITHDRAWN",
+              null
+            ]
+          },
+          "lat": {
+            "type": "number",
+            "description": "Approximate (rounded to 2 dp, ~1.1 km)"
+          },
+          "lng": {
+            "type": "number",
+            "description": "Approximate (rounded to 2 dp, ~1.1 km)"
+          },
+          "distanceKm": {
+            "type": "number",
+            "description": "Rounded to nearest 0.5 km"
+          }
+        }
+      },
       "CreateJobRequestInput": {
         "type": "object",
+        "description": "Pass workerId to send a request to one worker. Omit it to post an OPEN job to all nearby workers; lat/lng then default to your saved location.",
         "required": [
-          "workerId",
           "description",
           "budget",
           "timeframe"
@@ -1804,7 +2149,8 @@
         "properties": {
           "workerId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "Omit to post an OPEN job"
           },
           "description": {
             "type": "string",
@@ -1822,6 +2168,17 @@
           "locationLabel": {
             "type": "string",
             "maxLength": 160
+          },
+          "lat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Where the work happens; pass together with lng"
+          },
+          "lng": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
           }
         }
       },
@@ -1926,7 +2283,18 @@
           },
           "workerId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "nullable": true,
+            "description": "Null while the job is OPEN"
+          },
+          "lat": {
+            "type": "number",
+            "nullable": true,
+            "description": "Exact for the hirer and assigned worker; rounded to 2 dp for other workers viewing an OPEN job"
+          },
+          "lng": {
+            "type": "number",
+            "nullable": true
           },
           "description": {
             "type": "string"
@@ -1966,6 +2334,108 @@
             "format": "date-time"
           }
         }
+      },
+      "ApplyToJobInput": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Your asking price; omit to accept the posted budget"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
+      "JobApplication": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobRequestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "number",
+            "nullable": true,
+            "description": "Null = accepts the posted budget"
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SELECTED",
+              "REJECTED",
+              "WITHDRAWN"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "JobApplicant": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/JobApplication"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "worker": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "photoUrl": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "profession": {
+                    "type": "string"
+                  },
+                  "experienceLevel": {
+                    "type": "string"
+                  },
+                  "expectedRate": {
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "avgRating": {
+                    "type": "number"
+                  },
+                  "ratingCount": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        ]
       },
       "JobRequestDetail": {
         "allOf": [
@@ -2055,6 +2525,7 @@
           "type": {
             "type": "string",
             "enum": [
+              "NEW_APPLICATION",
               "NEW_REQUEST",
               "STATUS_CHANGE",
               "NEW_MESSAGE",

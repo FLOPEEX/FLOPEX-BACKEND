@@ -4,6 +4,7 @@ import { validate } from "../../middleware/validate";
 import { asyncHandler } from "../../lib/asyncHandler";
 import * as controller from "./jobs.controller";
 import {
+  applyToJobSchema,
   cancelJobSchema,
   createJobRequestSchema,
   listJobsQuerySchema,
@@ -15,6 +16,8 @@ router.use(authenticate);
 
 router.post("/", validate(createJobRequestSchema), asyncHandler(controller.postJob));
 router.get("/", validate(listJobsQuerySchema, "query"), asyncHandler(controller.getJobs));
+// Registered before /:id so "applications" is never read as a job id.
+router.get("/applications/mine", asyncHandler(controller.getMyApplications));
 router.get("/:id", asyncHandler(controller.getJob));
 
 router.post(
@@ -25,5 +28,14 @@ router.post(
 router.post("/:id/start", asyncHandler(controller.postStart));
 router.post("/:id/cancel", validate(cancelJobSchema), asyncHandler(controller.postCancel));
 router.post("/:id/confirm-completion", asyncHandler(controller.postConfirmCompletion));
+
+// Open jobs: workers apply, the client picks one applicant.
+router.post("/:id/apply", validate(applyToJobSchema), asyncHandler(controller.postApply));
+router.delete("/:id/apply", asyncHandler(controller.deleteApply));
+router.get("/:id/applications", asyncHandler(controller.getApplications));
+router.post(
+  "/:id/applications/:applicationId/select",
+  asyncHandler(controller.postSelectApplicant),
+);
 
 export default router;

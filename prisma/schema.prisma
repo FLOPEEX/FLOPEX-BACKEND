@@ -21,6 +21,9 @@ enum ActiveRole {
 }
 
 enum JobStatus {
+  // Posted to all nearby workers, no worker assigned yet — workers apply and
+  // the hirer picks one (see JobApplication), which moves it to ACCEPTED.
+  OPEN
   PENDING
   ACCEPTED
   REJECTED
@@ -35,7 +38,15 @@ enum NotificationType {
   STATUS_CHANGE
   NEW_MESSAGE
   RATING_RECEIVED
+  NEW_APPLICATION
   ACCOUNT_SUSPENDED
+}
+
+enum ApplicationStatus {
+  PENDING
+  SELECTED
+  REJECTED
+  WITHDRAWN
 }
 
 enum DevicePlatform {
@@ -62,6 +73,7 @@ model User {
   sentMessages   Message[]        @relation("MessageSender")
   reportsFiled   Report[]         @relation("ReportsFiled")
   reportsAgainst Report[]         @relation("ReportsAgainst")
+  jobApplications JobApplication[]
 
   @@map("users")
 }
@@ -152,12 +164,18 @@ model DeviceToken {
 model JobRequest {
   id                String    @id @default(uuid())
   hirerId           String    @map("hirer_id")
-  workerId          String    @map("worker_id")
+  // Null while the job is OPEN; set when the hirer selects an applicant.
+  workerId          String?   @map("worker_id")
   description       String
   budget            Decimal   @db.Decimal(12, 2)
   currentBudget     Decimal   @map("current_budget") @db.Decimal(12, 2)
   timeframe         String
   locationLabel     String?   @map("location_label")
+  // Where the work happens. `geog` is kept in sync by the job_requests_geog_sync
+  // trigger, same pattern as Location — only touched via raw SQL in discovery.
+  lat               Float?
+  lng               Float?
+  geog              Unsupported("geography(Point,4326)")?
   status            JobStatus @default(PENDING)
   hirerConfirmedAt  DateTime? @map("hirer_confirmed_at")
   workerConfirmedAt DateTime? @map("worker_confirmed_at")
@@ -168,11 +186,33 @@ model JobRequest {
   messages     Message[]
   ratings      Rating[]
   reports      Report[]
+  applications JobApplication[]
 
   @@index([hirerId])
   @@index([workerId])
   @@index([status])
   @@map("job_requests")
+}
+
+/// A worker's application to an OPEN job. The hirer selects one, which assigns
+/// the job to that worker; the remaining PENDING applications become REJECTED.
+model JobApplication {
+  id           String            @id @default(uuid())
+  jobRequestId String            @map("job_request_id")
+  workerId     String            @map("worker_id")
+  // The worker's asking price; null means they accept the posted budget.
+  amount       Decimal?          @db.Decimal(12, 2)
+  message      String?
+  status       ApplicationStatus @default(PENDING)
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+
+  jobRequest JobRequest @relation(fields: [jobRequestId], references: [id], onDelete: Cascade)
+  worker     User       @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@unique([jobRequestId, workerId])
+  @@index([workerId])
+  @@map("job_applications")
 }
 
 model JobStatusEvent {

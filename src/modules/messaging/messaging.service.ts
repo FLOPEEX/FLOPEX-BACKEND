@@ -1,5 +1,5 @@
 import { prisma } from "../../config/db";
-import { ForbiddenError, NotFoundError } from "../../lib/errors";
+import { ConflictError, ForbiddenError, NotFoundError } from "../../lib/errors";
 import { notifyUser } from "../notifications/notifications.service";
 import type { listMessagesQuerySchema, sendMessageSchema } from "./messaging.schemas";
 import type { z } from "zod";
@@ -24,6 +24,10 @@ export async function sendMessage(
   input: z.infer<typeof sendMessageSchema>,
 ) {
   const job = await assertJobParty(jobId, senderId);
+  // An OPEN job has no worker yet, so there is nobody to message.
+  if (!job.workerId) {
+    throw new ConflictError("Messaging opens once a worker has been selected for this job");
+  }
   const message = await prisma.message.create({
     data: { jobRequestId: jobId, senderId, body: input.body },
   });

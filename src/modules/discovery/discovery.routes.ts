@@ -5,6 +5,7 @@ import { asyncHandler } from "../../lib/asyncHandler";
 import * as controller from "./discovery.controller";
 import {
   nearbyClientsQuerySchema,
+  nearbyJobsQuerySchema,
   nearbyWorkersQuerySchema,
   upsertLocationSchema,
 } from "./discovery.schemas";
@@ -23,6 +24,12 @@ router.get(
   "/clients",
   validate(nearbyClientsQuerySchema, "query"),
   asyncHandler(controller.getNearbyClients),
+);
+
+router.get(
+  "/jobs",
+  validate(nearbyJobsQuerySchema, "query"),
+  asyncHandler(controller.getNearbyJobs),
 );
 
 export default router;

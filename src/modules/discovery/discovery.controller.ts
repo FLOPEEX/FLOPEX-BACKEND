@@ -1,7 +1,11 @@
 import type { Request, Response } from "express";
 import type { z } from "zod";
 import * as discoveryService from "./discovery.service";
-import type { nearbyClientsQuerySchema, nearbyWorkersQuerySchema } from "./discovery.schemas";
+import type {
+  nearbyClientsQuerySchema,
+  nearbyJobsQuerySchema,
+  nearbyWorkersQuerySchema,
+} from "./discovery.schemas";
 
 export async function putLocation(req: Request, res: Response) {
   const location = await discoveryService.upsertLocation(req.user!.id, req.body);
@@ -23,4 +27,12 @@ export async function getNearbyClients(req: Request, res: Response) {
   const query = req.query as unknown as z.infer<typeof nearbyClientsQuerySchema>;
   const clients = await discoveryService.findNearbyClients(req.user!.id, query);
   res.json({ clients });
+}
+
+// Worker-side map feed: one pin per job (open jobs nearby + direct requests
+// to this worker). Tapping a pin opens GET /jobs/:jobId.
+export async function getNearbyJobs(req: Request, res: Response) {
+  const query = req.query as unknown as z.infer<typeof nearbyJobsQuerySchema>;
+  const jobs = await discoveryService.findNearbyJobs(req.user!.id, query);
+  res.json({ jobs });
 }

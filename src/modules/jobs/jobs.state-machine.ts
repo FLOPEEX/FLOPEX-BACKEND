@@ -7,6 +7,9 @@ import { ConflictError } from "../../lib/errors";
 // actor-driven transition — it is deliberately absent from IN_PROGRESS's
 // allowed list below to make that structurally enforced, not just convention.
 export const JOB_TRANSITIONS: Record<JobStatus, JobStatus[]> = {
+  // OPEN -> ACCEPTED happens only via selectApplicant in jobs.service.ts
+  // (respondToJobRequest rejects OPEN jobs outright).
+  OPEN: [JobStatus.ACCEPTED, JobStatus.CANCELLED],
   PENDING: [JobStatus.ACCEPTED, JobStatus.REJECTED, JobStatus.COUNTERED, JobStatus.CANCELLED],
   COUNTERED: [
     JobStatus.ACCEPTED,

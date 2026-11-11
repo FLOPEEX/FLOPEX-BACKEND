@@ -143,8 +143,8 @@ require `Authorization: Bearer <Firebase ID token>`.
 |---|---|
 | Auth | `GET /auth/me` |
 | Profiles | `POST/GET/PATCH /users/profile`, `POST /users/role`, `PUT /users/worker-details`, `PUT /users/hirer-details` |
-| Discovery | `PUT /discovery/location`, `GET /discovery/workers?lat&lng&radiusKm&profession&minRating`, `GET /discovery/clients?lat&lng&radiusKm&activeWithinDays` (worker-side map; approximate client coords + open jobId) |
-| Jobs | `POST /jobs`, `GET /jobs`, `GET /jobs/:id`, `POST /jobs/:id/respond`, `POST /jobs/:id/start`, `POST /jobs/:id/cancel`, `POST /jobs/:id/confirm-completion` |
+| Discovery | `PUT /discovery/location`, `GET /discovery/workers?lat&lng&radiusKm&profession&minRating`, `GET /discovery/clients?lat&lng&radiusKm&activeWithinDays` (worker-side map; approximate client coords + open jobId), `GET /discovery/jobs?lat&lng&radiusKm&postedWithinDays` (worker-side map: one pin per job) |
+| Jobs | `POST /jobs`, `GET /jobs`, `GET /jobs/:id`, `POST /jobs/:id/respond`, `POST /jobs/:id/start`, `POST /jobs/:id/cancel`, `POST /jobs/:id/confirm-completion`; open jobs (omit `workerId` on `POST /jobs`): `POST/DELETE /jobs/:id/apply`, `GET /jobs/:id/applications`, `POST /jobs/:id/applications/:applicationId/select`, `GET /jobs/applications/mine` |
 | Messaging | `POST/GET /jobs/:jobId/messages` |
 | Ratings | `POST /jobs/:jobId/ratings`, `GET /ratings/me` |
 | Notifications | `GET /notifications`, `POST /notifications/:id/read`, `POST /notifications/device-tokens` |
