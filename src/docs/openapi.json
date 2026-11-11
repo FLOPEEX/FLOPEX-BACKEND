@@ -520,6 +520,89 @@
         }
       }
     },
+    "/discovery/clients": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Find nearby clients — worker-side map",
+        "description": "Clients (hirers) near the calling worker. Each client carries the latest open request (PENDING/COUNTERED/ACCEPTED/IN_PROGRESS) they sent to this worker; jobId and the job fields are null when there is none. Clients with an open request are listed first and always shown (regardless of activeWithinDays or current role); other clients must be in hirer mode with a location updated within activeWithinDays. Coordinates are approximated to ~1.1 km and distanceKm is rounded to 0.5 km to protect home locations.",
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double",
+              "minimum": -90,
+              "maximum": 90
+            }
+          },
+          {
+            "name": "lng",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double",
+              "minimum": -180,
+              "maximum": 180
+            }
+          },
+          {
+            "name": "radiusKm",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "format": "double",
+              "default": 25,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "activeWithinDays",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 30,
+              "minimum": 1,
+              "maximum": 365
+            },
+            "description": "Hide clients without an open request whose last location update is older than this"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "clients": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/NearbyClient"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/jobs": {
       "post": {
         "tags": [
@@ -1634,6 +1717,79 @@
           "distanceKm": {
             "type": "number",
             "description": "PostGIS ST_Distance on the geography column, in km"
+          }
+        }
+      },
+      "NearbyClient": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Client user id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "photoUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "locationLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "jobsPosted": {
+            "type": "integer"
+          },
+          "jobsCompleted": {
+            "type": "integer"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Open request from this client to the caller, if any"
+          },
+          "jobStatus": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "PENDING",
+              "COUNTERED",
+              "ACCEPTED",
+              "IN_PROGRESS",
+              null
+            ]
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "budget": {
+            "type": "number",
+            "nullable": true,
+            "description": "Current budget (reflects counter-offers)"
+          },
+          "timeframe": {
+            "type": "string",
+            "nullable": true
+          },
+          "lat": {
+            "type": "number",
+            "description": "Approximate (rounded to 2 dp, ~1.1 km)"
+          },
+          "lng": {
+            "type": "number",
+            "description": "Approximate (rounded to 2 dp, ~1.1 km)"
+          },
+          "distanceKm": {
+            "type": "number",
+            "description": "Rounded to nearest 0.5 km"
+          },
+          "lastActiveAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

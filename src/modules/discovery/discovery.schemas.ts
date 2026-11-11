@@ -15,3 +15,15 @@ export const nearbyWorkersQuerySchema = z.object({
   minRating: z.coerce.number().min(0).max(5).optional(),
   limit: z.coerce.number().int().positive().max(100).default(50),
 });
+
+// Worker-side map: nearby hirers (potential clients). Defaults mirror the
+// worker query so both maps show the same 25 km area.
+export const nearbyClientsQuerySchema = z.object({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  radiusKm: z.coerce.number().positive().max(200).default(25),
+  // Hide hirers whose last location ping is older than this — stale pins
+  // send workers chasing clients who have long since left the area.
+  activeWithinDays: z.coerce.number().int().positive().max(365).default(30),
+  limit: z.coerce.number().int().positive().max(100).default(50),
+});
