@@ -17,6 +17,8 @@ import messagingRoutes from "./modules/messaging/messaging.routes";
 import notificationsRoutes from "./modules/notifications/notifications.routes";
 import adminRoutes from "./modules/admin/admin.routes";
 import categoriesRoutes from "./modules/categories/categories.routes";
+import countriesRoutes from "./modules/countries/countries.routes";
+import legalRoutes from "./modules/legal/legal.routes";
 
 export const app = express();
 
@@ -79,6 +81,8 @@ app.get("/docs", (_req, res) => {
 
 app.use("/auth", authRoutes);
 app.use("/categories", categoriesRoutes);
+app.use("/countries", countriesRoutes);
+app.use("/legal", legalRoutes);
 app.use("/users", usersRoutes);
 app.use("/discovery", discoveryRoutes);
 app.use("/jobs", jobsRoutes);

@@ -1,5 +1,6 @@
 import { ApplicationStatus, JobStatus, PayType, Prisma } from "@prisma/client";
 import { prisma } from "../../config/db";
+import { countryFor, formatMoney } from "../../config/countries";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../lib/errors";
 import { assertTransition } from "./jobs.state-machine";
 import { notifyUser, notifyUsers } from "../notifications/notifications.service";
@@ -50,9 +51,15 @@ const PAY_SUFFIX: Record<PayType, string> = {
   HOURLY: "/hr",
 };
 
-/** "₦25,000 (one-off)", "₦15,000/day" — for push text. */
-function priceText(amount: Prisma.Decimal | number, payType: PayType) {
-  return `₦${Number(amount).toLocaleString("en-NG", { maximumFractionDigits: 0 })}${PAY_SUFFIX[payType]}`;
+/** "₦25,000 (one-off)", "$40/hr" — for push text. */
+function priceText(amount: Prisma.Decimal | number, payType: PayType, currency: string) {
+  return `${formatMoney(amount, currency)}${PAY_SUFFIX[payType]}`;
+}
+
+/** The client's local currency, from their profile's country. */
+async function currencyFor(userId: string) {
+  const profile = await prisma.profile.findUnique({ where: { userId }, select: { countryCode: true } });
+  return countryFor(profile?.countryCode).currency;
 }
 
 // FR-ADM-02: suspension blocks creating/accepting new job requests only —
@@ -72,10 +79,11 @@ export async function createJobRequest(
 ) {
   await assertNotSuspended(hirerId, "create job requests");
   const category = input.categoryId ? await getActiveCategory(input.categoryId) : null;
+  const currency = await currencyFor(hirerId);
 
   const workerId = input.workerId;
   if (!workerId) {
-    return createOpenJob(hirerId, input, category);
+    return createOpenJob(hirerId, input, category, currency);
   }
 
   if (workerId === hirerId) {
@@ -98,6 +106,7 @@ export async function createJobRequest(
         description: input.description,
         categoryId: category?.id,
         payType: input.payType,
+        currency,
         budget: input.budget,
         currentBudget: input.budget,
         timeframe: input.timeframe,
@@ -130,6 +139,7 @@ async function createOpenJob(
   hirerId: string,
   input: z.infer<typeof createJobRequestSchema>,
   category: CategoryDto | null,
+  currency: string,
 ) {
   let { lat, lng } = input;
   if (lat === undefined || lng === undefined) {
@@ -150,6 +160,7 @@ async function createOpenJob(
         description: input.description,
         categoryId: category?.id,
         payType: input.payType,
+        currency,
         budget: input.budget,
         currentBudget: input.budget,
         timeframe: input.timeframe,
@@ -186,7 +197,7 @@ async function createOpenJob(
  * only about who gets pinged.
  */
 async function alertNearbyWorkers(
-  job: { id: string; budget: Prisma.Decimal; payType: PayType; locationLabel: string | null },
+  job: { id: string; budget: Prisma.Decimal; payType: PayType; currency: string; locationLabel: string | null },
   category: CategoryDto,
   hirerId: string,
   lat: number,
@@ -217,7 +228,8 @@ async function alertNearbyWorkers(
       categoryName: category.name,
       payType: job.payType,
       budget: job.budget.toString(),
-      priceText: priceText(job.budget, job.payType),
+      currency: job.currency,
+      priceText: priceText(job.budget, job.payType, job.currency),
       ...(job.locationLabel ? { locationLabel: job.locationLabel } : {}),
     },
   );
@@ -662,6 +674,7 @@ export async function listMyApplications(workerId: string) {
           status: true,
           createdAt: true,
           payType: true,
+          currency: true,
           ...categoryInclude,
         },
       },

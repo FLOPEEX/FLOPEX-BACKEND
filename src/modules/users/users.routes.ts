@@ -20,6 +20,13 @@ router.get("/profile", asyncHandler(controller.getProfile));
 router.patch("/profile", validate(updateProfileSchema), asyncHandler(controller.patchProfile));
 router.post("/role", validate(switchRoleSchema), asyncHandler(controller.postRole));
 
+// Account: delete everything (store requirement) / download my data (GDPR).
+router.delete("/me", asyncHandler(controller.deleteMe));
+router.get("/me/export", asyncHandler(controller.getExport));
+
+// Copy the SMS-verified phone number from Firebase onto the profile.
+router.post("/phone/confirm", asyncHandler(controller.postConfirmPhone));
+
 router.put(
   "/worker-details",
   validate(upsertWorkerDetailsSchema),

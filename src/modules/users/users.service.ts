@@ -1,5 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../config/db";
+import { countryFor } from "../../config/countries";
+import { firebaseAuth } from "../../config/firebase";
+import { ValidationError } from "../../lib/errors";
 import { ConflictError, NotFoundError } from "../../lib/errors";
 import { getActiveCategory, validateAnswers } from "../categories/categories.service";
 import type {
@@ -61,7 +64,7 @@ export async function switchRole(userId: string, input: z.infer<typeof switchRol
 }
 
 /** Checks each category exists and its answers are valid, in list order. */
-async function resolveCategories(input: z.infer<typeof workerCategoriesSchema>) {
+async function resolveCategories(input: z.infer<typeof workerCategoriesSchema>, currency: string) {
   return Promise.all(
     input.map(async (item, position) => {
       const category = await getActiveCategory(item.categoryId);
@@ -72,6 +75,7 @@ async function resolveCategories(input: z.infer<typeof workerCategoriesSchema>) 
         rate: item.rate ?? null,
         payType: item.payType ?? null,
         bio: item.bio ?? null,
+        currency,
         answers: validateAnswers(category, item.answers),
         position,
       };
@@ -119,7 +123,8 @@ export async function upsertWorkerDetails(
 ) {
   const profile = await getProfileByUserId(userId);
   const { categories, ...fields } = input;
-  const resolved = categories ? await resolveCategories(categories) : null;
+  const currency = countryFor(profile.countryCode).currency;
+  const resolved = categories ? await resolveCategories(categories, currency) : null;
   const data = { ...fields, ...(resolved ? legacyMirror(resolved[0]!) : {}) };
 
   return prisma.$transaction(async (tx) => {
@@ -152,7 +157,7 @@ export async function putWorkerCategories(
     throw new NotFoundError("Set up your worker profile first");
   }
   const workerDetailsId = profile.workerDetails.id;
-  const resolved = await resolveCategories(input.categories);
+  const resolved = await resolveCategories(input.categories, countryFor(profile.countryCode).currency);
 
   return prisma.$transaction(async (tx) => {
     await tx.workerDetails.update({ where: { id: workerDetailsId }, data: legacyMirror(resolved[0]!) });
@@ -173,5 +178,23 @@ export async function upsertHirerDetails(
     where: { profileId: profile.id },
     update: input,
     create: { profileId: profile.id, ...input },
+  });
+}
+
+/**
+ * After the app verifies a phone number by SMS (Firebase phone auth on the
+ * device, linked to this user's Firebase account), copy the verified number
+ * onto the profile. The number is read from Firebase, never from the client.
+ */
+export async function confirmPhone(user: { id: string; firebaseUid: string }) {
+  const record = await firebaseAuth.getUser(user.firebaseUid);
+  if (!record.phoneNumber) {
+    throw new ValidationError("No verified phone number on this account yet");
+  }
+  const profile = await getProfileByUserId(user.id);
+  return prisma.profile.update({
+    where: { id: profile.id },
+    data: { phone: record.phoneNumber, phoneVerifiedAt: new Date() },
+    include: profileInclude,
   });
 }

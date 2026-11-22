@@ -63,6 +63,7 @@ enum ApplicationStatus {
 
 enum DevicePlatform {
   ANDROID
+  IOS
 }
 
 // ---------------------------------------------------------------------------
@@ -70,13 +71,19 @@ enum DevicePlatform {
 // ---------------------------------------------------------------------------
 
 model User {
-  id           String   @id @default(uuid())
-  firebaseUid  String   @unique @map("firebase_uid")
-  email        String   @unique
-  authProvider String   @map("auth_provider")
-  isAdmin      Boolean  @default(false) @map("is_admin")
-  isSuspended  Boolean  @default(false) @map("is_suspended")
-  createdAt    DateTime @default(now()) @map("created_at")
+  id                String    @id @default(uuid())
+  firebaseUid       String    @unique @map("firebase_uid")
+  email             String    @unique
+  authProvider      String    @map("auth_provider")
+  isAdmin           Boolean   @default(false) @map("is_admin")
+  isSuspended       Boolean   @default(false) @map("is_suspended")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  // When they accepted the Terms & Privacy Policy, and which version.
+  termsAcceptedAt   DateTime? @map("terms_accepted_at")
+  termsVersion      String?   @map("terms_version")
+  // ID tokens issued before this are rejected (logout / password change),
+  // instead of staying valid for up to an hour.
+  sessionsRevokedAt DateTime? @map("sessions_revoked_at")
 
   profile         Profile?
   location        Location?
@@ -91,13 +98,19 @@ model User {
 }
 
 model Profile {
-  id         String     @id @default(uuid())
-  userId     String     @unique @map("user_id")
-  activeRole ActiveRole @map("active_role")
-  name       String
-  photoUrl   String?    @map("photo_url")
-  createdAt  DateTime   @default(now()) @map("created_at")
-  updatedAt  DateTime   @updatedAt @map("updated_at")
+  id              String     @id @default(uuid())
+  userId          String     @unique @map("user_id")
+  activeRole      ActiveRole @map("active_role")
+  name            String
+  photoUrl        String?    @map("photo_url")
+  // ISO 3166-1 alpha-2 (see src/config/countries.ts): drives currency,
+  // phone format, distance units and which categories are offered.
+  countryCode     String     @default("NG") @map("country_code")
+  // E.164, only set once verified by SMS code (Firebase phone auth).
+  phone           String?
+  phoneVerifiedAt DateTime?  @map("phone_verified_at")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
 
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   workerDetails WorkerDetails?
@@ -132,16 +145,18 @@ model WorkerDetails {
 /// extra questions each one asks workers) can change without an app release.
 model Category {
   // Stable slug, e.g. "plumbing" — what clients and the app refer to.
-  id        String  @id
+  id        String   @id
   name      String
   // Material icon name the app maps to an icon; unknown names fall back.
   icon      String?
-  sortOrder Int     @default(0) @map("sort_order")
-  isActive  Boolean @default(true) @map("is_active")
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  // Country codes this category is offered in; empty = everywhere.
+  countries String[] @default([])
   /// Extra profile questions for workers in this category, rendered by the
   /// app as a form: [{ key, label, type: "text"|"number"|"select"|"boolean",
   /// options?: string[], required?: boolean }]. Answers live on WorkerCategory.
-  questions Json    @default("[]")
+  questions Json     @default("[]")
 
   workers WorkerCategory[]
   jobs    JobRequest[]
@@ -158,6 +173,8 @@ model WorkerCategory {
   categoryId      String   @map("category_id")
   experienceLevel String   @map("experience_level")
   rate            Decimal? @db.Decimal(12, 2)
+  // ISO 4217, from the worker's country when saved.
+  currency        String   @default("NGN")
   // Unit of `rate`; null with no rate means "ask for a quote".
   payType         PayType? @map("pay_type")
   bio             String?
@@ -232,6 +249,9 @@ model JobRequest {
   // Null only on jobs posted before categories existed.
   categoryId        String?                               @map("category_id")
   payType           PayType                               @default(ONE_OFF) @map("pay_type")
+  // ISO 4217 of budget/currentBudget and applications' amounts: the
+  // client's local currency, fixed when posted. No conversion.
+  currency          String                                @default("NGN")
   budget            Decimal                               @db.Decimal(12, 2)
   currentBudget     Decimal                               @map("current_budget") @db.Decimal(12, 2)
   timeframe         String

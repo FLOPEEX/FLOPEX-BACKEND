@@ -8,9 +8,10 @@ const router = Router();
 // jobs. Each category carries the extra questions workers in it answer.
 router.get(
   "/",
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
     res.set("Cache-Control", "public, max-age=300");
-    res.json(await listCategories());
+    const country = typeof req.query.country === "string" ? req.query.country : undefined;
+    res.json(await listCategories(country));
   }),
 );
 

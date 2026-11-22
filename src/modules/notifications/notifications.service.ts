@@ -1,4 +1,4 @@
-import type { NotificationType, Prisma } from "@prisma/client";
+import type { DevicePlatform, NotificationType, Prisma } from "@prisma/client";
 import { getMessaging } from "firebase-admin/messaging";
 import { prisma } from "../../config/db";
 
@@ -84,8 +84,8 @@ function pushText(type: NotificationType, payload: PayloadMap): { title: string;
   }
 }
 
-// FR-NOT-02: Android push via FCM only (iOS/APNs deferred to Phase 2 —
-// see docs/flopex-prd-frd.md Section 6). Failures here never affect the
+// FR-NOT-02: push via FCM to Android and iOS (iOS needs an APNs key uploaded
+// in Firebase > Project settings > Cloud Messaging). Failures here never affect the
 // in-app notification records already persisted.
 async function sendPushBestEffort(
   userIds: string[],
@@ -111,6 +111,8 @@ async function sendPushBestEffort(
         notification,
         data: { type, payload: JSON.stringify(payload) },
         android: { priority: "high" },
+        // iOS (APNs via FCM): play the default sound like Android does.
+        apns: { payload: { aps: { sound: "default" } } },
       });
       response.responses.forEach((r, j) => {
         if (!r.success && r.error?.code === "messaging/registration-token-not-registered") {
@@ -142,10 +144,10 @@ export async function markNotificationRead(userId: string, notificationId: strin
   });
 }
 
-export async function registerDeviceToken(userId: string, fcmToken: string) {
+export async function registerDeviceToken(userId: string, fcmToken: string, platform: DevicePlatform = "ANDROID") {
   return prisma.deviceToken.upsert({
     where: { fcmToken },
-    update: { userId },
-    create: { userId, fcmToken },
+    update: { userId, platform },
+    create: { userId, fcmToken, platform },
   });
 }

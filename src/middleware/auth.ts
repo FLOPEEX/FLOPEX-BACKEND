@@ -23,6 +23,11 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
 
     const user = await upsertUser(decoded.uid, decoded.email, decoded.firebase.sign_in_provider);
 
+    // Logged out (or otherwise cut off) after this token was issued.
+    if (user.sessionsRevokedAt && decoded.iat * 1000 < user.sessionsRevokedAt.getTime()) {
+      throw new UnauthorizedError("Your session has ended. Please log in again.");
+    }
+
     // FR-ADM-02: suspension blocks creating/accepting new job requests only
     // (enforced at the point of those specific mutations in jobs.service.ts)
     // — existing data stays reachable, so a suspended user can still view
@@ -33,6 +38,8 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       email: user.email,
       isAdmin: user.isAdmin,
       isSuspended: user.isSuspended,
+      emailVerified: decoded.email_verified === true,
+      idToken: token,
     };
     next();
   } catch (err) {

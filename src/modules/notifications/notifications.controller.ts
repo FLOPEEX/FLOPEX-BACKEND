@@ -18,6 +18,6 @@ export async function postMarkRead(req: Request, res: Response) {
 }
 
 export async function postDeviceToken(req: Request, res: Response) {
-  const token = await notificationsService.registerDeviceToken(req.user!.id, req.body.fcmToken);
+  const token = await notificationsService.registerDeviceToken(req.user!.id, req.body.fcmToken, req.body.platform);
   res.status(201).json(token);
 }

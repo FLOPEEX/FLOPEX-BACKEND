@@ -13,6 +13,7 @@
  */
 import { prisma } from "../src/config/db";
 import { firebaseAuth } from "../src/config/firebase";
+import { deleteAccount } from "../src/modules/users/account.service";
 import type { UserRecord } from "firebase-admin/auth";
 
 async function allFirebaseUsers(): Promise<UserRecord[]> {
@@ -96,20 +97,9 @@ async function remove(keys: string[]) {
       console.log(`✗ ${key}: not found`);
       continue;
     }
-    if (db) {
-      // job_requests.hirer_id/worker_id and ratings.rater_id/ratee_id have no FK,
-      // so clean them up by hand. Everything else cascades from users.
-      await prisma.$transaction([
-        prisma.jobRequest.deleteMany({
-          where: { OR: [{ hirerId: db.id }, { workerId: db.id }] },
-        }),
-        prisma.rating.deleteMany({
-          where: { OR: [{ raterId: db.id }, { rateeId: db.id }] },
-        }),
-        prisma.user.delete({ where: { id: db.id } }),
-      ]);
-    }
-    if (fb) await firebaseAuth.deleteUser(fb.uid);
+    // Same cleanup as the app's "Delete my account".
+    if (db) await deleteAccount(db);
+    else if (fb) await firebaseAuth.deleteUser(fb.uid);
     console.log(
       `✓ deleted ${db?.email ?? fb?.email ?? key}` +
         ` (postgres: ${db ? "yes" : "n/a"}, firebase: ${fb ? "yes" : "n/a"})`,

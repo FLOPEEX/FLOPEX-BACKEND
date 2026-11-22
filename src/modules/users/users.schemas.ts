@@ -1,14 +1,25 @@
 import { z } from "zod";
+import { COUNTRY_CODES } from "../../config/countries";
+
+/** ISO country code from GET /countries. */
+const countryCode = z.enum(COUNTRY_CODES, {
+  errorMap: () => ({ message: "Choose a supported country (GET /countries)" }),
+});
 
 export const createProfileSchema = z.object({
   activeRole: z.enum(["WORKER", "HIRER"]),
   name: z.string().trim().min(1).max(120),
   photoUrl: z.string().url().optional(),
+  // Defaults to Nigeria for older app versions.
+  countryCode: countryCode.optional(),
 });
 
+// Changing country only affects prices set afterwards: existing jobs keep
+// the currency they were posted in.
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   photoUrl: z.string().url().nullable().optional(),
+  countryCode: countryCode.optional(),
 });
 
 export const switchRoleSchema = z.object({

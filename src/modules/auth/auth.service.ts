@@ -1,9 +1,18 @@
 import { prisma } from "../../config/db";
 import { firebaseAuth } from "../../config/firebase";
 import { env } from "../../config/env";
-import { ConflictError, ForbiddenError, UnauthorizedError, ValidationError } from "../../lib/errors";
+import { AppError, ConflictError, ForbiddenError, UnauthorizedError, ValidationError } from "../../lib/errors";
 import type { z } from "zod";
-import type { forgotPasswordSchema, loginSchema, signupSchema } from "./auth.schemas";
+import type {
+  appleSignInSchema,
+  forgotPasswordSchema,
+  googleSignInSchema,
+  loginSchema,
+  signupSchema,
+} from "./auth.schemas";
+
+/** Bump when the Terms or Privacy Policy change materially; users re-accept. */
+export const TERMS_VERSION = "2026-11-22";
 
 // The Admin SDK can create/inspect users but can't verify a password or mint a
 // refresh token — that only exists on Firebase's Identity Toolkit REST API
@@ -18,6 +27,14 @@ interface SecureTokenResult {
   expiresIn: string;
   localId: string;
   email: string;
+}
+
+interface IdpResult extends SecureTokenResult {
+  emailVerified?: boolean;
+  displayName?: string;
+  // Set when the email already belongs to an account with a different
+  // sign-in method that Firebase won't link automatically.
+  needConfirmation?: boolean;
 }
 
 interface AuthTokens {
@@ -47,18 +64,24 @@ function mapFirebaseAuthError(rawCode: string): Error {
   const code = rawCode.split(" ")[0];
   switch (code) {
     case "EMAIL_EXISTS":
-      return new ConflictError("An account with this email already exists");
+      return new ConflictError("This email already has an account. Log in instead.");
+    case "TOO_MANY_ATTEMPTS_TRY_LATER":
+      return new AppError(429, "Too many attempts. Wait a few minutes and try again.", "TOO_MANY_REQUESTS");
+    case "INVALID_IDP_RESPONSE":
+    case "INVALID_ID_TOKEN":
+      return new UnauthorizedError("That sign-in didn't work. Please try again.");
     case "EMAIL_NOT_FOUND":
     case "INVALID_PASSWORD":
     case "INVALID_LOGIN_CREDENTIALS":
+      return new UnauthorizedError("Wrong email or password");
     case "INVALID_REFRESH_TOKEN":
     case "TOKEN_EXPIRED":
     case "USER_NOT_FOUND":
-      return new UnauthorizedError("Invalid email or password");
+      return new UnauthorizedError("Your session has ended. Please log in again.");
     case "USER_DISABLED":
       return new ForbiddenError("This account has been disabled");
     case "WEAK_PASSWORD":
-      return new ValidationError("Password must be at least 6 characters");
+      return new ValidationError("Choose a stronger password: at least 8 characters with a letter and a number");
     case "INVALID_EMAIL":
       return new ValidationError("Invalid email address");
     case "CONFIGURATION_NOT_FOUND":
@@ -88,11 +111,33 @@ async function identityToolkitRequest<T>(path: string, body: unknown): Promise<T
 // middleware — sign-in IS registration, so every entry point upserts the same
 // way (no separate registration form / duplicate-account risk).
 export async function upsertUser(firebaseUid: string, email: string, authProvider: string) {
-  return prisma.user.upsert({
-    where: { firebaseUid },
-    update: {},
-    create: { firebaseUid, email, authProvider },
+  try {
+    return await prisma.user.upsert({
+      where: { firebaseUid },
+      update: {},
+      create: { firebaseUid, email, authProvider },
+    });
+  } catch (err) {
+    // Same email, different Firebase account (e.g. a Google login for an
+    // email that signed up with a password and wasn't linked).
+    if ((err as { code?: string }).code === "P2002") {
+      throw new ConflictError("This email already has an account. Log in the way you signed up.");
+    }
+    throw err;
+  }
+}
+
+/** Records Terms/Privacy acceptance at the current version. */
+export async function acceptTerms(userId: string) {
+  return prisma.user.update({
+    where: { id: userId },
+    data: { termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION },
   });
+}
+
+/** Sends Firebase's "verify your email" link to the signed-in user. */
+export async function sendVerificationEmail(idToken: string) {
+  await identityToolkitRequest("/accounts:sendOobCode", { requestType: "VERIFY_EMAIL", idToken });
 }
 
 export async function signUp(input: z.infer<typeof signupSchema>) {
@@ -101,18 +146,75 @@ export async function signUp(input: z.infer<typeof signupSchema>) {
     password: input.password,
     returnSecureToken: true,
   });
-  const user = await upsertUser(data.localId, data.email, "password");
-  return { tokens: toTokens(data), user };
+  let user = await upsertUser(data.localId, data.email, "password");
+  if (input.acceptTerms) user = await acceptTerms(user.id);
+  // Best-effort: they can resend from the app if this one gets lost.
+  await sendVerificationEmail(data.idToken).catch((err) =>
+    console.error("Verification email failed (non-fatal):", err),
+  );
+  return { tokens: toTokens(data), user, emailVerified: false };
+}
+
+/**
+ * Google / Apple: exchanges the provider's ID token for Firebase tokens via
+ * signInWithIdp. First sign-in creates the account; the email is already
+ * verified by the provider.
+ */
+async function signInWithIdp(
+  providerId: "google.com" | "apple.com",
+  idToken: string,
+  options: { rawNonce?: string; acceptTerms?: boolean } = {},
+) {
+  const postBody = new URLSearchParams({ id_token: idToken, providerId });
+  if (options.rawNonce) postBody.set("nonce", options.rawNonce);
+
+  const data = await identityToolkitRequest<IdpResult>("/accounts:signInWithIdp", {
+    postBody: postBody.toString(),
+    requestUri: "http://localhost",
+    returnSecureToken: true,
+    returnIdpCredential: true,
+  });
+  if (data.needConfirmation || !data.idToken) {
+    throw new ConflictError("This email already has an account with a password. Log in with your password instead.");
+  }
+  if (!data.email) {
+    throw new ValidationError("Your account didn't share an email address, which Flopex needs.");
+  }
+  let user = await upsertUser(data.localId, data.email.toLowerCase(), providerId);
+  if (options.acceptTerms) user = await acceptTerms(user.id);
+  return { tokens: toTokens(data), user, emailVerified: data.emailVerified ?? true, displayName: data.displayName };
+}
+
+export function signInWithGoogle(input: z.infer<typeof googleSignInSchema>) {
+  return signInWithIdp("google.com", input.idToken, { acceptTerms: input.acceptTerms });
+}
+
+export async function signInWithApple(input: z.infer<typeof appleSignInSchema>) {
+  const result = await signInWithIdp("apple.com", input.idToken, {
+    rawNonce: input.rawNonce,
+    acceptTerms: input.acceptTerms,
+  });
+  return { ...result, displayName: result.displayName ?? input.name };
+}
+
+/**
+ * A Firebase custom token, so the app can sign in to the Firebase client SDK
+ * as this user and run phone-number verification (SMS) on the device.
+ */
+export function createFirebaseCustomToken(firebaseUid: string) {
+  return firebaseAuth.createCustomToken(firebaseUid);
 }
 
 export async function login(input: z.infer<typeof loginSchema>) {
-  const data = await identityToolkitRequest<SecureTokenResult>("/accounts:signInWithPassword", {
-    email: input.email,
-    password: input.password,
-    returnSecureToken: true,
-  });
+  const data = await identityToolkitRequest<SecureTokenResult & { emailVerified?: boolean }>(
+    "/accounts:signInWithPassword",
+    { email: input.email, password: input.password, returnSecureToken: true },
+  );
   const user = await upsertUser(data.localId, data.email, "password");
-  return { tokens: toTokens(data), user };
+  // signInWithPassword doesn't say whether the email is verified; the
+  // token's claim does.
+  const decoded = await firebaseAuth.verifyIdToken(data.idToken);
+  return { tokens: toTokens(data), user, emailVerified: decoded.email_verified === true };
 }
 
 export async function refreshIdToken(refreshToken: string): Promise<AuthTokens> {
@@ -151,6 +253,12 @@ export async function forgotPassword(input: z.infer<typeof forgotPasswordSchema>
 // Revokes every refresh token issued for this account, forcing re-login on
 // all devices — the server-side half of "log out" for a token-based scheme
 // where the client simply discards its copy of the token.
-export async function logout(firebaseUid: string) {
-  await firebaseAuth.revokeRefreshTokens(firebaseUid);
+export async function logout(user: { id: string; firebaseUid: string }) {
+  await firebaseAuth.revokeRefreshTokens(user.firebaseUid);
+  // Also end ID tokens already handed out (otherwise valid for up to an
+  // hour) — `authenticate` rejects tokens issued before this second.
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { sessionsRevokedAt: new Date(Math.floor(Date.now() / 1000) * 1000) },
+  });
 }

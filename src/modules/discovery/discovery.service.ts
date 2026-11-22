@@ -73,7 +73,8 @@ export async function findNearbyWorkers(
       COALESCE((
         SELECT json_agg(json_build_object(
           'id', c.id, 'name', c.name, 'icon', c.icon,
-          'experienceLevel', wc.experience_level, 'rate', wc.rate, 'payType', wc.pay_type
+          'experienceLevel', wc.experience_level, 'rate', wc.rate, 'payType', wc.pay_type,
+          'currency', wc.currency
         ) ORDER BY wc.position)
         FROM worker_categories wc JOIN categories c ON c.id = wc.category_id
         WHERE wc.worker_details_id = wd.id
@@ -113,6 +114,7 @@ export interface NearbyClientRow {
   description: string | null;
   budget: number | null;
   payType: string | null;
+  currency: string | null;
   timeframe: string | null;
   lat: number;
   lng: number;
@@ -151,6 +153,7 @@ export async function findNearbyClients(
       j.description AS "description",
       j.current_budget::float8 AS "budget",
       j.pay_type::text AS "payType",
+      j.currency AS "currency",
       j.timeframe AS "timeframe",
       ROUND(l.lat::numeric, 2)::float8 AS "lat",
       ROUND(l.lng::numeric, 2)::float8 AS "lng",
@@ -161,7 +164,7 @@ export async function findNearbyClients(
     JOIN profiles p ON p.user_id = u.id
     LEFT JOIN hirer_details hd ON hd.profile_id = p.id
     LEFT JOIN LATERAL (
-      SELECT jr.id, jr.status, jr.description, jr.current_budget, jr.pay_type, jr.timeframe
+      SELECT jr.id, jr.status, jr.description, jr.current_budget, jr.pay_type, jr.currency, jr.timeframe
       FROM job_requests jr
       WHERE jr.hirer_id = u.id
         AND jr.worker_id = ${workerId}
@@ -195,6 +198,7 @@ export interface NearbyJobRow {
   inMyCategories: boolean;
   budget: number;
   payType: string;
+  currency: string;
   timeframe: string;
   locationLabel: string | null;
   postedAt: Date;
@@ -241,6 +245,7 @@ export async function findNearbyJobs(
       ) AS "inMyCategories",
       j.current_budget::float8 AS "budget",
       j.pay_type::text AS "payType",
+      j.currency AS "currency",
       j.timeframe AS "timeframe",
       j.location_label AS "locationLabel",
       j.created_at AS "postedAt",

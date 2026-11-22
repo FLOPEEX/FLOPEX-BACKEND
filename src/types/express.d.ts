@@ -9,6 +9,9 @@ declare global {
         email: string;
         isAdmin: boolean;
         isSuspended: boolean;
+        emailVerified: boolean;
+        /** The raw Firebase ID token, for calls made on the user's behalf. */
+        idToken: string;
       };
     }
   }

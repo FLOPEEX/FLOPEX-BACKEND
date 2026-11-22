@@ -20,6 +20,24 @@ function limiter(windowMinutes: number, max: number) {
 }
 
 export const loginLimiter = limiter(15, 20);
+
+/**
+ * Per-account cap on top of the per-IP one: stops slow password guessing
+ * against a single email from many IPs. 10 tries per 15 minutes.
+ */
+export const loginPerEmailLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 10,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: (req) => `email:${String(req.body?.email ?? "").trim().toLowerCase()}`,
+  message: {
+    error: {
+      code: "TOO_MANY_REQUESTS",
+      message: "Too many tries for this account. Wait 15 minutes or reset your password.",
+    },
+  },
+});
 export const signupLimiter = limiter(60, 10);
 /** Each call sends an email, so it gets the tightest cap. */
 export const forgotPasswordLimiter = limiter(15, 5);

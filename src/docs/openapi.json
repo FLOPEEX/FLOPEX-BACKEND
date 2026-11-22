@@ -24,6 +24,9 @@
       "name": "Categories"
     },
     {
+      "name": "Countries"
+    },
+    {
       "name": "Users"
     },
     {
@@ -751,7 +754,7 @@
           "Jobs"
         ],
         "summary": "Create a job request",
-        "description": "FR-JOB-01 — hirer creates a request targeting a worker; stored as PENDING.",
+        "description": "FR-JOB-01 — hirer creates a request targeting a worker; stored as PENDING. Requires a verified email (403 EMAIL_NOT_VERIFIED).",
         "requestBody": {
           "required": true,
           "content": {
@@ -1008,7 +1011,7 @@
           "Jobs"
         ],
         "summary": "Apply to an OPEN job (worker)",
-        "description": "Optionally name your own price. Re-applying updates a pending application or revives a withdrawn one. Requires a worker profile; the client gets a NEW_APPLICATION notification.",
+        "description": "Optionally name your own price. Re-applying updates a pending application or revives a withdrawn one. Requires a worker profile; the client gets a NEW_APPLICATION notification. Requires a verified email (403 EMAIL_NOT_VERIFIED).",
         "parameters": [
           {
             "$ref": "#/components/parameters/JobId"
@@ -1427,6 +1430,14 @@
                 "properties": {
                   "fcmToken": {
                     "type": "string"
+                  },
+                  "platform": {
+                    "type": "string",
+                    "enum": [
+                      "ANDROID",
+                      "IOS"
+                    ],
+                    "default": "ANDROID"
                   }
                 }
               }
@@ -1631,7 +1642,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "country",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only categories offered in this country"
+          }
+        ]
       }
     },
     "/users/worker-categories": {
@@ -1668,6 +1690,293 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/google": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Sign in / sign up with Google",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "idToken"
+                ],
+                "properties": {
+                  "idToken": {
+                    "type": "string"
+                  },
+                  "acceptTerms": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthResult"
+                    }
+                  ],
+                  "properties": {
+                    "displayName": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/apple": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Sign in / sign up with Apple",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "idToken"
+                ],
+                "properties": {
+                  "idToken": {
+                    "type": "string"
+                  },
+                  "acceptTerms": {
+                    "type": "boolean"
+                  },
+                  "rawNonce": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthResult"
+                    }
+                  ],
+                  "properties": {
+                    "displayName": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/send-verification-email": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Resend the verify-your-email link",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/accept-terms": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Accept the current Terms & Privacy Policy",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthUser"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/firebase-token": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Firebase custom token (for SMS phone verification on device)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "customToken": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/me": {
+      "delete": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Delete my account permanently",
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          }
+        }
+      }
+    },
+    "/users/me/export": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Download all my data (JSON)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/phone/confirm": {
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Save the SMS-verified phone number from Firebase",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/countries": {
+      "get": {
+        "tags": [
+          "Countries"
+        ],
+        "summary": "Supported countries",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Country"
+                  }
                 }
               }
             }
@@ -1799,7 +2108,12 @@
           },
           "password": {
             "type": "string",
-            "minLength": 8
+            "minLength": 8,
+            "description": "8+ chars with a letter and a number"
+          },
+          "acceptTerms": {
+            "type": "boolean",
+            "description": "Terms & Privacy checkbox"
           }
         }
       },
@@ -1865,20 +2179,7 @@
             "type": "object",
             "properties": {
               "user": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "email": {
-                    "type": "string",
-                    "format": "email"
-                  },
-                  "isAdmin": {
-                    "type": "boolean"
-                  }
-                }
+                "$ref": "#/components/schemas/AuthUser"
               }
             }
           }
@@ -1900,6 +2201,15 @@
           },
           "profile": {
             "$ref": "#/components/schemas/Profile"
+          },
+          "emailVerified": {
+            "type": "boolean"
+          },
+          "needsTermsAcceptance": {
+            "type": "boolean"
+          },
+          "authProvider": {
+            "type": "string"
           }
         }
       },
@@ -1921,6 +2231,11 @@
           "photoUrl": {
             "type": "string",
             "format": "uri"
+          },
+          "countryCode": {
+            "type": "string",
+            "example": "NG",
+            "description": "From GET /countries"
           }
         }
       },
@@ -1936,6 +2251,11 @@
             "type": "string",
             "format": "uri",
             "nullable": true
+          },
+          "countryCode": {
+            "type": "string",
+            "example": "NG",
+            "description": "From GET /countries"
           }
         }
       },
@@ -1973,6 +2293,19 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "countryCode": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true,
+            "description": "E.164, set only once SMS-verified"
+          },
+          "phoneVerifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           }
         }
       },
@@ -2271,6 +2604,11 @@
               }
             ],
             "nullable": true
+          },
+          "currency": {
+            "type": "string",
+            "example": "NGN",
+            "description": "ISO 4217, the client's local currency"
           }
         }
       },
@@ -2368,6 +2706,11 @@
           },
           "payType": {
             "$ref": "#/components/schemas/PayType"
+          },
+          "currency": {
+            "type": "string",
+            "example": "NGN",
+            "description": "ISO 4217, the client's local currency"
           }
         }
       },
@@ -2600,6 +2943,11 @@
                 "nullable": true
               }
             }
+          },
+          "currency": {
+            "type": "string",
+            "example": "NGN",
+            "description": "ISO 4217, the client's local currency"
           }
         }
       },
@@ -3082,6 +3430,65 @@
               "$ref": "#/components/schemas/WorkerCategoryInput"
             },
             "description": "1-3, no repeats; first is the headline trade"
+          }
+        }
+      },
+      "Country": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "NG"
+          },
+          "name": {
+            "type": "string",
+            "example": "Nigeria"
+          },
+          "currency": {
+            "type": "string",
+            "example": "NGN"
+          },
+          "dialCode": {
+            "type": "string",
+            "example": "+234"
+          },
+          "distanceUnit": {
+            "type": "string",
+            "enum": [
+              "km",
+              "mi"
+            ]
+          },
+          "center": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number"
+              },
+              "lng": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      },
+      "AuthUser": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "isAdmin": {
+            "type": "boolean"
+          },
+          "emailVerified": {
+            "type": "boolean"
+          },
+          "needsTermsAcceptance": {
+            "type": "boolean"
           }
         }
       }

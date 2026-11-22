@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import * as usersService from "./users.service";
+import { deleteAccount, exportAccount } from "./account.service";
 
 export async function postProfile(req: Request, res: Response) {
   const profile = await usersService.createProfile(req.user!.id, req.body);
@@ -34,4 +35,19 @@ export async function putWorkerCategories(req: Request, res: Response) {
 export async function putHirerDetails(req: Request, res: Response) {
   const details = await usersService.upsertHirerDetails(req.user!.id, req.body);
   res.json(details);
+}
+
+export async function postConfirmPhone(req: Request, res: Response) {
+  res.json(await usersService.confirmPhone(req.user!));
+}
+
+// App stores require in-app account deletion. Irreversible.
+export async function deleteMe(req: Request, res: Response) {
+  await deleteAccount(req.user!);
+  res.status(204).send();
+}
+
+export async function getExport(req: Request, res: Response) {
+  res.set("Content-Disposition", 'attachment; filename="flopex-data.json"');
+  res.json(await exportAccount(req.user!.id));
 }

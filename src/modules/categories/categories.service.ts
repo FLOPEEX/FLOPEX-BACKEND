@@ -18,6 +18,8 @@ export interface CategoryDto {
   name: string;
   icon: string | null;
   questions: CategoryQuestion[];
+  /** Country codes it's offered in; empty = everywhere. */
+  countries: string[];
 }
 
 function toDto(category: Category): CategoryDto {
@@ -28,7 +30,7 @@ function toDto(category: Category): CategoryDto {
     const parsed = questionSchema.safeParse(q);
     return parsed.success ? [parsed.data] : [];
   });
-  return { id: category.id, name: category.name, icon: category.icon, questions };
+  return { id: category.id, name: category.name, icon: category.icon, questions, countries: category.countries };
 }
 
 // Categories change rarely; a short in-memory cache saves a query on every
@@ -47,8 +49,11 @@ async function load() {
   return cache;
 }
 
-export async function listCategories() {
-  return (await load()).list;
+/** Every active category, or only those offered in [country]. */
+export async function listCategories(country?: string) {
+  const { list } = await load();
+  if (!country) return list;
+  return list.filter((c) => c.countries.length === 0 || c.countries.includes(country.toUpperCase()));
 }
 
 /** An active category, or a 400 naming the bad id. */
