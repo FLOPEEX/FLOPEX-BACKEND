@@ -3,6 +3,7 @@ import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
 import { env } from "./config/env";
+import { prisma } from "./config/db";
 import { errorHandler } from "./middleware/errorHandler";
 import { NotFoundError } from "./lib/errors";
 import openapiDocument from "./docs/openapi.json";
@@ -18,6 +19,10 @@ import adminRoutes from "./modules/admin/admin.routes";
 
 export const app = express();
 
+// Behind Vercel's / Render's proxy: use the real client IP from
+// X-Forwarded-For (one hop) so rate limits apply per user, not per proxy.
+app.set("trust proxy", 1);
+
 // CSP disabled: this is a JSON API, not browser-rendered content, except for
 // the /docs Swagger UI page below, which needs inline scripts/styles that
 // helmet's default CSP would otherwise block.
@@ -27,6 +32,18 @@ app.use(express.json());
 app.use(morgan(env.NODE_ENV === "development" ? "dev" : "combined"));
 
 app.get("/health", (_req, res) => res.json({ status: "ok" }));
+
+// Hit daily by the Vercel cron in vercel.json: one trivial query so the
+// free-tier Supabase project never looks idle and gets auto-paused (it pauses
+// after ~7 days without activity). Remove the cron once on Supabase Pro.
+app.get("/health/db", async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ status: "ok", db: "ok" });
+  } catch {
+    res.status(503).json({ status: "error", db: "unreachable" });
+  }
+});
 
 app.get("/docs/openapi.json", (_req, res) => res.json(openapiDocument));
 
