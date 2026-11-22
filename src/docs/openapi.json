@@ -21,6 +21,9 @@
       "name": "Auth"
     },
     {
+      "name": "Categories"
+    },
+    {
       "name": "Users"
     },
     {
@@ -72,7 +75,9 @@
     },
     "/auth/signup": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "summary": "Email/password sign-up",
         "description": "FR-AUTH-02 — creates the Firebase account directly and upserts the matching User row, returning tokens in the same response.",
         "security": [],
@@ -80,7 +85,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/SignupInput" }
+              "schema": {
+                "$ref": "#/components/schemas/SignupInput"
+              }
             }
           }
         },
@@ -89,17 +96,23 @@
             "description": "Account created",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/AuthResult" }
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResult"
+                }
               }
             }
           },
-          "409": { "$ref": "#/components/responses/Conflict" }
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       }
     },
     "/auth/login": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "summary": "Email/password login",
         "description": "FR-AUTH-02 — verifies credentials via the Identity Toolkit REST API and returns a fresh token pair.",
         "security": [],
@@ -107,7 +120,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/LoginInput" }
+              "schema": {
+                "$ref": "#/components/schemas/LoginInput"
+              }
             }
           }
         },
@@ -116,17 +131,23 @@
             "description": "OK",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/AuthResult" }
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResult"
+                }
               }
             }
           },
-          "401": { "$ref": "#/components/responses/Unauthorized" }
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
         }
       }
     },
     "/auth/refresh-token": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "summary": "Exchange a refresh token for a new ID token",
         "description": "FR-AUTH-03 — session persistence without re-entering credentials.",
         "security": [],
@@ -134,7 +155,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/RefreshTokenInput" }
+              "schema": {
+                "$ref": "#/components/schemas/RefreshTokenInput"
+              }
             }
           }
         },
@@ -143,17 +166,23 @@
             "description": "OK",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Tokens" }
+                "schema": {
+                  "$ref": "#/components/schemas/Tokens"
+                }
               }
             }
           },
-          "401": { "$ref": "#/components/responses/Unauthorized" }
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
         }
       }
     },
     "/auth/forgot-password": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "summary": "Request a password reset email",
         "description": "Always responds 200 regardless of whether the email exists, to avoid account enumeration.",
         "security": [],
@@ -161,7 +190,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/ForgotPasswordInput" }
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordInput"
+              }
             }
           }
         },
@@ -172,7 +203,11 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": { "message": { "type": "string" } }
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -182,12 +217,18 @@
     },
     "/auth/logout": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "summary": "Revoke all refresh tokens for the current user",
         "description": "Server-side half of logout for a token-based scheme — the client discards its local copy of the token as usual.",
         "responses": {
-          "204": { "description": "No Content" },
-          "401": { "$ref": "#/components/responses/Unauthorized" }
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
         }
       }
     },
@@ -496,6 +537,15 @@
               "default": 50,
               "maximum": 100
             }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Category id; matches any of a worker categories"
           }
         ],
         "responses": {
@@ -662,6 +712,15 @@
               "default": 50,
               "maximum": 100
             }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only jobs in this category (default: all jobs)"
           }
         ],
         "responses": {
@@ -1549,6 +1608,72 @@
           }
         }
       }
+    },
+    "/categories": {
+      "get": {
+        "tags": [
+          "Categories"
+        ],
+        "summary": "List job categories",
+        "description": "Public. Active categories in display order, each with the extra questions workers in it answer.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Category"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/worker-categories": {
+      "put": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Replace the worker categories",
+        "description": "Switch, add, edit or reorder trades (1-3). Each category answers its own questions.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerCategoriesInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No worker profile yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1663,54 +1788,96 @@
       },
       "SignupInput": {
         "type": "object",
-        "required": ["email", "password"],
+        "required": [
+          "email",
+          "password"
+        ],
         "properties": {
-          "email": { "type": "string", "format": "email" },
-          "password": { "type": "string", "minLength": 8 }
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8
+          }
         }
       },
       "LoginInput": {
         "type": "object",
-        "required": ["email", "password"],
+        "required": [
+          "email",
+          "password"
+        ],
         "properties": {
-          "email": { "type": "string", "format": "email" },
-          "password": { "type": "string" }
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string"
+          }
         }
       },
       "RefreshTokenInput": {
         "type": "object",
-        "required": ["refreshToken"],
+        "required": [
+          "refreshToken"
+        ],
         "properties": {
-          "refreshToken": { "type": "string" }
+          "refreshToken": {
+            "type": "string"
+          }
         }
       },
       "ForgotPasswordInput": {
         "type": "object",
-        "required": ["email"],
+        "required": [
+          "email"
+        ],
         "properties": {
-          "email": { "type": "string", "format": "email" }
+          "email": {
+            "type": "string",
+            "format": "email"
+          }
         }
       },
       "Tokens": {
         "type": "object",
         "properties": {
-          "idToken": { "type": "string" },
-          "refreshToken": { "type": "string" },
-          "expiresIn": { "type": "string" }
+          "idToken": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "string"
+          }
         }
       },
       "AuthResult": {
         "allOf": [
-          { "$ref": "#/components/schemas/Tokens" },
+          {
+            "$ref": "#/components/schemas/Tokens"
+          },
           {
             "type": "object",
             "properties": {
               "user": {
                 "type": "object",
                 "properties": {
-                  "id": { "type": "string", "format": "uuid" },
-                  "email": { "type": "string", "format": "email" },
-                  "isAdmin": { "type": "boolean" }
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "isAdmin": {
+                    "type": "boolean"
+                  }
                 }
               }
             }
@@ -1812,8 +1979,6 @@
       "WorkerDetailsInput": {
         "type": "object",
         "required": [
-          "profession",
-          "experienceLevel",
           "availability"
         ],
         "properties": {
@@ -1835,6 +2000,18 @@
           },
           "expectedRate": {
             "type": "number"
+          },
+          "expectedPayType": {
+            "$ref": "#/components/schemas/PayType"
+          },
+          "categories": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/components/schemas/WorkerCategoryInput"
+            },
+            "description": "Preferred. Without it, older apps send profession + experienceLevel."
           }
         }
       },
@@ -1862,7 +2039,23 @@
               }
             }
           }
-        ]
+        ],
+        "properties": {
+          "expectedPayType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayType"
+              }
+            ],
+            "nullable": true
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkerCategory"
+            }
+          }
+        }
       },
       "HirerDetailsInput": {
         "type": "object",
@@ -1983,6 +2176,20 @@
           "distanceKm": {
             "type": "number",
             "description": "PostGIS ST_Distance on the geography column, in km"
+          },
+          "expectedPayType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayType"
+              }
+            ],
+            "nullable": true
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
           }
         }
       },
@@ -2056,6 +2263,14 @@
           "lastActiveAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "payType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayType"
+              }
+            ],
+            "nullable": true
           }
         }
       },
@@ -2135,6 +2350,24 @@
           "distanceKm": {
             "type": "number",
             "description": "Rounded to nearest 0.5 km"
+          },
+          "categoryId": {
+            "type": "string",
+            "nullable": true
+          },
+          "categoryName": {
+            "type": "string",
+            "nullable": true
+          },
+          "categoryIcon": {
+            "type": "string",
+            "nullable": true
+          },
+          "inMyCategories": {
+            "type": "boolean"
+          },
+          "payType": {
+            "$ref": "#/components/schemas/PayType"
           }
         }
       },
@@ -2179,6 +2412,18 @@
             "type": "number",
             "minimum": -180,
             "maximum": 180
+          },
+          "categoryId": {
+            "type": "string",
+            "description": "From GET /categories. Open jobs with a category alert nearby workers in it."
+          },
+          "payType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayType"
+              }
+            ],
+            "default": "ONE_OFF"
           }
         }
       },
@@ -2332,6 +2577,29 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "categoryId": {
+            "type": "string",
+            "nullable": true
+          },
+          "payType": {
+            "$ref": "#/components/schemas/PayType"
+          },
+          "category": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "icon": {
+                "type": "string",
+                "nullable": true
+              }
+            }
           }
         }
       },
@@ -2530,7 +2798,8 @@
               "STATUS_CHANGE",
               "NEW_MESSAGE",
               "RATING_RECEIVED",
-              "ACCOUNT_SUSPENDED"
+              "ACCOUNT_SUSPENDED",
+              "NEW_JOB_NEARBY"
             ]
           },
           "payload": {
@@ -2635,6 +2904,184 @@
                 "$ref": "#/components/schemas/ActiveRole"
               }
             }
+          }
+        }
+      },
+      "PayType": {
+        "type": "string",
+        "enum": [
+          "ONE_OFF",
+          "DAILY",
+          "MONTHLY",
+          "HOURLY"
+        ],
+        "description": "How a price is meant: whole job, or per day / month / hour."
+      },
+      "CategoryQuestion": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "type"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "number",
+              "select",
+              "boolean"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "required": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Category": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "plumbing"
+          },
+          "name": {
+            "type": "string",
+            "example": "Plumbing"
+          },
+          "icon": {
+            "type": "string",
+            "nullable": true,
+            "example": "plumbing"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryQuestion"
+            }
+          }
+        }
+      },
+      "WorkerCategoryInput": {
+        "type": "object",
+        "required": [
+          "categoryId",
+          "experienceLevel"
+        ],
+        "properties": {
+          "categoryId": {
+            "type": "string"
+          },
+          "experienceLevel": {
+            "type": "string"
+          },
+          "rate": {
+            "type": "number",
+            "description": "Omit with payType for \"ask for a quote\""
+          },
+          "payType": {
+            "$ref": "#/components/schemas/PayType"
+          },
+          "bio": {
+            "type": "string"
+          },
+          "answers": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "Answers keyed by the category question keys"
+          }
+        }
+      },
+      "WorkerCategory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string"
+          },
+          "experienceLevel": {
+            "type": "string"
+          },
+          "rate": {
+            "type": "string",
+            "nullable": true
+          },
+          "payType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayType"
+              }
+            ],
+            "nullable": true
+          },
+          "bio": {
+            "type": "string",
+            "nullable": true
+          },
+          "answers": {
+            "type": "object"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "category": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "icon": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          }
+        }
+      },
+      "WorkerCategoriesInput": {
+        "type": "object",
+        "required": [
+          "categories"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/components/schemas/WorkerCategoryInput"
+            },
+            "description": "1-3, no repeats; first is the headline trade"
           }
         }
       }

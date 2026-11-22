@@ -9,6 +9,7 @@ import {
   switchRoleSchema,
   upsertWorkerDetailsSchema,
   upsertHirerDetailsSchema,
+  putWorkerCategoriesSchema,
 } from "./users.schemas";
 
 const router = Router();
@@ -23,6 +24,12 @@ router.put(
   "/worker-details",
   validate(upsertWorkerDetailsSchema),
   asyncHandler(controller.putWorkerDetails),
+);
+// Switch / add / edit trades any time without resending the whole profile.
+router.put(
+  "/worker-categories",
+  validate(putWorkerCategoriesSchema),
+  asyncHandler(controller.putWorkerCategories),
 );
 router.put(
   "/hirer-details",

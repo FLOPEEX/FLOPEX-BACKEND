@@ -26,6 +26,11 @@ export async function putWorkerDetails(req: Request, res: Response) {
   res.json(details);
 }
 
+export async function putWorkerCategories(req: Request, res: Response) {
+  const details = await usersService.putWorkerCategories(req.user!.id, req.body);
+  res.json(details);
+}
+
 export async function putHirerDetails(req: Request, res: Response) {
   const details = await usersService.upsertHirerDetails(req.user!.id, req.body);
   res.json(details);

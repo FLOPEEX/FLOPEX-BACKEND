@@ -1,8 +1,9 @@
-import { ApplicationStatus, JobStatus, Prisma } from "@prisma/client";
+import { ApplicationStatus, JobStatus, PayType, Prisma } from "@prisma/client";
 import { prisma } from "../../config/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../lib/errors";
 import { assertTransition } from "./jobs.state-machine";
-import { notifyUser } from "../notifications/notifications.service";
+import { notifyUser, notifyUsers } from "../notifications/notifications.service";
+import { getActiveCategory, type CategoryDto } from "../categories/categories.service";
 import type {
   applyToJobSchema,
   cancelJobSchema,
@@ -34,6 +35,26 @@ function approx(n: number | null) {
   return n === null ? null : Math.round(n * 100) / 100;
 }
 
+/** Category label returned with every job. */
+const categoryInclude = { category: { select: { id: true, name: true, icon: true } } } as const;
+
+/** Workers within this distance of a new open job in their category get alerted. */
+const ALERT_RADIUS_KM = 25;
+/** Upper bound on alerts per job, nearest first. */
+const ALERT_MAX_WORKERS = 300;
+
+const PAY_SUFFIX: Record<PayType, string> = {
+  ONE_OFF: " (one-off)",
+  DAILY: "/day",
+  MONTHLY: "/month",
+  HOURLY: "/hr",
+};
+
+/** "₦25,000 (one-off)", "₦15,000/day" — for push text. */
+function priceText(amount: Prisma.Decimal | number, payType: PayType) {
+  return `₦${Number(amount).toLocaleString("en-NG", { maximumFractionDigits: 0 })}${PAY_SUFFIX[payType]}`;
+}
+
 // FR-ADM-02: suspension blocks creating/accepting new job requests only —
 // checked here rather than at the auth gate so a suspended user can still
 // view and message on jobs already in flight.
@@ -50,10 +71,11 @@ export async function createJobRequest(
   input: z.infer<typeof createJobRequestSchema>,
 ) {
   await assertNotSuspended(hirerId, "create job requests");
+  const category = input.categoryId ? await getActiveCategory(input.categoryId) : null;
 
   const workerId = input.workerId;
   if (!workerId) {
-    return createOpenJob(hirerId, input);
+    return createOpenJob(hirerId, input, category);
   }
 
   if (workerId === hirerId) {
@@ -74,6 +96,8 @@ export async function createJobRequest(
         hirerId,
         workerId,
         description: input.description,
+        categoryId: category?.id,
+        payType: input.payType,
         budget: input.budget,
         currentBudget: input.budget,
         timeframe: input.timeframe,
@@ -82,6 +106,7 @@ export async function createJobRequest(
         lng: input.lng,
         status: JobStatus.PENDING,
       },
+      include: categoryInclude,
     });
     await tx.jobStatusEvent.create({
       data: {
@@ -101,7 +126,11 @@ export async function createJobRequest(
 // Open job: posted to every nearby worker (status OPEN, no worker yet).
 // Workers apply; the hirer selects one via selectApplicant. The pin sits at
 // the given lat/lng, or the hirer's saved location when none is given.
-async function createOpenJob(hirerId: string, input: z.infer<typeof createJobRequestSchema>) {
+async function createOpenJob(
+  hirerId: string,
+  input: z.infer<typeof createJobRequestSchema>,
+  category: CategoryDto | null,
+) {
   let { lat, lng } = input;
   if (lat === undefined || lng === undefined) {
     const saved = await prisma.location.findUnique({ where: { userId: hirerId } });
@@ -113,12 +142,14 @@ async function createOpenJob(hirerId: string, input: z.infer<typeof createJobReq
     ({ lat, lng } = saved);
   }
 
-  return prisma.$transaction(async (tx) => {
+  const job = await prisma.$transaction(async (tx) => {
     const job = await tx.jobRequest.create({
       data: {
         hirerId,
         workerId: null,
         description: input.description,
+        categoryId: category?.id,
+        payType: input.payType,
         budget: input.budget,
         currentBudget: input.budget,
         timeframe: input.timeframe,
@@ -127,6 +158,7 @@ async function createOpenJob(hirerId: string, input: z.infer<typeof createJobReq
         lng,
         status: JobStatus.OPEN,
       },
+      include: categoryInclude,
     });
     await tx.jobStatusEvent.create({
       data: {
@@ -138,6 +170,57 @@ async function createOpenJob(hirerId: string, input: z.infer<typeof createJobReq
     });
     return job;
   });
+
+  if (category) {
+    // Best-effort: the job is posted either way.
+    await alertNearbyWorkers(job, category, hirerId, lat, lng).catch((err) =>
+      console.error("New-job alerts failed (non-fatal):", err),
+    );
+  }
+  return job;
+}
+
+/**
+ * Tells workers who do this kind of work, within ALERT_RADIUS_KM of the job,
+ * that it was just posted. Everyone else still sees it on the map; this is
+ * only about who gets pinged.
+ */
+async function alertNearbyWorkers(
+  job: { id: string; budget: Prisma.Decimal; payType: PayType; locationLabel: string | null },
+  category: CategoryDto,
+  hirerId: string,
+  lat: number,
+  lng: number,
+) {
+  const origin = Prisma.sql`ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography`;
+  const workers = await prisma.$queryRaw<{ userId: string }[]>`
+    SELECT u.id AS "userId"
+    FROM worker_categories wc
+    JOIN worker_details wd ON wd.id = wc.worker_details_id
+    JOIN profiles p ON p.id = wd.profile_id
+    JOIN users u ON u.id = p.user_id
+    JOIN locations l ON l.user_id = u.id
+    WHERE wc.category_id = ${category.id}
+      AND u.is_suspended = false
+      AND u.id <> ${hirerId}
+      AND ST_DWithin(l.geog, ${origin}, ${ALERT_RADIUS_KM * 1000})
+    ORDER BY ST_Distance(l.geog, ${origin}) ASC
+    LIMIT ${ALERT_MAX_WORKERS};
+  `;
+
+  await notifyUsers(
+    workers.map((w) => w.userId),
+    "NEW_JOB_NEARBY",
+    {
+      jobRequestId: job.id,
+      categoryId: category.id,
+      categoryName: category.name,
+      payType: job.payType,
+      budget: job.budget.toString(),
+      priceText: priceText(job.budget, job.payType),
+      ...(job.locationLabel ? { locationLabel: job.locationLabel } : {}),
+    },
+  );
 }
 
 const ACTION_TO_STATUS: Record<z.infer<typeof respondToJobSchema>["action"], JobStatus> = {
@@ -327,7 +410,7 @@ export async function confirmCompletion(jobId: string, actorId: string) {
 export async function getJob(jobId: string, actorId: string) {
   const job = await prisma.jobRequest.findUnique({
     where: { id: jobId },
-    include: { statusEvents: { orderBy: { changedAt: "asc" } } },
+    include: { ...categoryInclude, statusEvents: { orderBy: { changedAt: "asc" } } },
   });
   if (!job) throw new NotFoundError("Job request not found");
 
@@ -358,7 +441,7 @@ export async function listJobs(userId: string, filters: z.infer<typeof listJobsQ
     ...(filters.status ? { status: filters.status } : {}),
   };
 
-  return prisma.jobRequest.findMany({ where, orderBy: { updatedAt: "desc" } });
+  return prisma.jobRequest.findMany({ where, orderBy: { updatedAt: "desc" }, include: categoryInclude });
 }
 
 // ---------------------------------------------------------------------------
@@ -447,8 +530,18 @@ export async function listApplications(jobId: string, hirerId: string) {
                   profession: true,
                   experienceLevel: true,
                   expectedRate: true,
+                  expectedPayType: true,
                   avgRating: true,
                   ratingCount: true,
+                  categories: {
+                    orderBy: { position: "asc" },
+                    select: {
+                      experienceLevel: true,
+                      rate: true,
+                      payType: true,
+                      category: { select: { id: true, name: true, icon: true } },
+                    },
+                  },
                 },
               },
             },
@@ -543,6 +636,7 @@ export async function selectApplicant(jobId: string, applicationId: string, hire
   await notifyUser(application.workerId, "STATUS_CHANGE", {
     jobRequestId: jobId,
     status: JobStatus.ACCEPTED,
+    applicationStatus: "SELECTED",
   });
   for (const workerId of rejectedWorkerIds) {
     await notifyUser(workerId, "STATUS_CHANGE", { jobRequestId: jobId, applicationStatus: "REJECTED" });
@@ -567,6 +661,8 @@ export async function listMyApplications(workerId: string) {
           locationLabel: true,
           status: true,
           createdAt: true,
+          payType: true,
+          ...categoryInclude,
         },
       },
     },

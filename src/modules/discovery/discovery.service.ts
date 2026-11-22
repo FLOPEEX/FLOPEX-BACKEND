@@ -29,6 +29,9 @@ export interface NearbyWorkerRow {
   availability: string;
   bio: string | null;
   expectedRate: Prisma.Decimal | null;
+  expectedPayType: string | null;
+  // Headline trade first: [{ id, name, icon, experienceLevel, rate, payType }].
+  categories: unknown[];
   avgRating: Prisma.Decimal;
   ratingCount: number;
   lat: number;
@@ -42,11 +45,15 @@ export interface NearbyWorkerRow {
 export async function findNearbyWorkers(
   input: z.infer<typeof nearbyWorkersQuerySchema>,
 ): Promise<NearbyWorkerRow[]> {
-  const { lat, lng, radiusKm, profession, minRating, limit } = input;
+  const { lat, lng, radiusKm, profession, category, minRating, limit } = input;
   const radiusMeters = radiusKm * 1000;
 
   const professionFilter = profession
     ? Prisma.sql`AND wd.profession ILIKE ${`%${profession}%`}`
+    : Prisma.empty;
+
+  const categoryFilter = category
+    ? Prisma.sql`AND EXISTS (SELECT 1 FROM worker_categories f WHERE f.worker_details_id = wd.id AND f.category_id = ${category})`
     : Prisma.empty;
 
   const ratingFilter =
@@ -62,6 +69,15 @@ export async function findNearbyWorkers(
       wd.availability AS "availability",
       wd.bio AS "bio",
       wd.expected_rate AS "expectedRate",
+      wd.expected_pay_type::text AS "expectedPayType",
+      COALESCE((
+        SELECT json_agg(json_build_object(
+          'id', c.id, 'name', c.name, 'icon', c.icon,
+          'experienceLevel', wc.experience_level, 'rate', wc.rate, 'payType', wc.pay_type
+        ) ORDER BY wc.position)
+        FROM worker_categories wc JOIN categories c ON c.id = wc.category_id
+        WHERE wc.worker_details_id = wd.id
+      ), '[]'::json) AS "categories",
       wd.avg_rating AS "avgRating",
       wd.rating_count AS "ratingCount",
       l.lat AS "lat",
@@ -75,6 +91,7 @@ export async function findNearbyWorkers(
       AND u.is_suspended = false
       AND ST_DWithin(l.geog, ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography, ${radiusMeters})
       ${professionFilter}
+      ${categoryFilter}
       ${ratingFilter}
     ORDER BY "distanceKm" ASC
     LIMIT ${limit};
@@ -95,6 +112,7 @@ export interface NearbyClientRow {
   jobStatus: string | null;
   description: string | null;
   budget: number | null;
+  payType: string | null;
   timeframe: string | null;
   lat: number;
   lng: number;
@@ -132,6 +150,7 @@ export async function findNearbyClients(
       j.status::text AS "jobStatus",
       j.description AS "description",
       j.current_budget::float8 AS "budget",
+      j.pay_type::text AS "payType",
       j.timeframe AS "timeframe",
       ROUND(l.lat::numeric, 2)::float8 AS "lat",
       ROUND(l.lng::numeric, 2)::float8 AS "lng",
@@ -142,7 +161,7 @@ export async function findNearbyClients(
     JOIN profiles p ON p.user_id = u.id
     LEFT JOIN hirer_details hd ON hd.profile_id = p.id
     LEFT JOIN LATERAL (
-      SELECT jr.id, jr.status, jr.description, jr.current_budget, jr.timeframe
+      SELECT jr.id, jr.status, jr.description, jr.current_budget, jr.pay_type, jr.timeframe
       FROM job_requests jr
       WHERE jr.hirer_id = u.id
         AND jr.worker_id = ${workerId}
@@ -169,7 +188,13 @@ export interface NearbyJobRow {
   kind: "OPEN" | "DIRECT";
   jobStatus: string;
   description: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  categoryIcon: string | null;
+  // True when the job is in one of this worker's own categories.
+  inMyCategories: boolean;
   budget: number;
+  payType: string;
   timeframe: string;
   locationLabel: string | null;
   postedAt: Date;
@@ -194,8 +219,9 @@ export async function findNearbyJobs(
   workerId: string,
   input: z.infer<typeof nearbyJobsQuerySchema>,
 ): Promise<NearbyJobRow[]> {
-  const { lat, lng, radiusKm, postedWithinDays, limit } = input;
+  const { lat, lng, radiusKm, postedWithinDays, category, limit } = input;
   const radiusMeters = radiusKm * 1000;
+  const categoryFilter = category ? Prisma.sql`AND j.category_id = ${category}` : Prisma.empty;
   const origin = Prisma.sql`ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography`;
 
   return prisma.$queryRaw<NearbyJobRow[]>`
@@ -204,7 +230,17 @@ export async function findNearbyJobs(
       CASE WHEN j.status = 'OPEN' THEN 'OPEN' ELSE 'DIRECT' END AS "kind",
       j.status::text AS "jobStatus",
       j.description AS "description",
+      j.category_id AS "categoryId",
+      c.name AS "categoryName",
+      c.icon AS "categoryIcon",
+      EXISTS (
+        SELECT 1 FROM worker_categories wc
+        JOIN worker_details wd ON wd.id = wc.worker_details_id
+        JOIN profiles wp ON wp.id = wd.profile_id
+        WHERE wp.user_id = ${workerId} AND wc.category_id = j.category_id
+      ) AS "inMyCategories",
       j.current_budget::float8 AS "budget",
+      j.pay_type::text AS "payType",
       j.timeframe AS "timeframe",
       j.location_label AS "locationLabel",
       j.created_at AS "postedAt",
@@ -221,6 +257,7 @@ export async function findNearbyJobs(
     JOIN users u ON u.id = j.hirer_id
     JOIN profiles p ON p.user_id = u.id
     LEFT JOIN locations hl ON hl.user_id = u.id
+    LEFT JOIN categories c ON c.id = j.category_id
     LEFT JOIN job_applications ma ON ma.job_request_id = j.id AND ma.worker_id = ${workerId}
     CROSS JOIN LATERAL (
       SELECT
@@ -238,6 +275,7 @@ export async function findNearbyJobs(
       )
       AND pt.geog IS NOT NULL
       AND ST_DWithin(pt.geog, ${origin}, ${radiusMeters})
+      ${categoryFilter}
     ORDER BY (j.status = 'OPEN') ASC, "distanceKm" ASC, j.created_at DESC
     LIMIT ${limit};
   `;

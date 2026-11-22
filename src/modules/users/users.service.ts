@@ -1,15 +1,30 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../../config/db";
 import { ConflictError, NotFoundError } from "../../lib/errors";
+import { getActiveCategory, validateAnswers } from "../categories/categories.service";
 import type {
   createProfileSchema,
   updateProfileSchema,
   switchRoleSchema,
   upsertWorkerDetailsSchema,
   upsertHirerDetailsSchema,
+  putWorkerCategoriesSchema,
+  workerCategoriesSchema,
 } from "./users.schemas";
 import type { z } from "zod";
 
-const profileInclude = { workerDetails: true, hirerDetails: true } as const;
+/** A worker's categories, headline trade first, with each category's label. */
+export const workerDetailsInclude = {
+  categories: {
+    orderBy: { position: "asc" },
+    include: { category: { select: { id: true, name: true, icon: true } } },
+  },
+} satisfies Prisma.WorkerDetailsInclude;
+
+const profileInclude = {
+  workerDetails: { include: workerDetailsInclude },
+  hirerDetails: true,
+} satisfies Prisma.ProfileInclude;
 
 export async function createProfile(userId: string, input: z.infer<typeof createProfileSchema>) {
   const existing = await prisma.profile.findUnique({ where: { userId } });
@@ -45,15 +60,107 @@ export async function switchRole(userId: string, input: z.infer<typeof switchRol
   });
 }
 
+/** Checks each category exists and its answers are valid, in list order. */
+async function resolveCategories(input: z.infer<typeof workerCategoriesSchema>) {
+  return Promise.all(
+    input.map(async (item, position) => {
+      const category = await getActiveCategory(item.categoryId);
+      return {
+        categoryId: category.id,
+        name: category.name,
+        experienceLevel: item.experienceLevel,
+        rate: item.rate ?? null,
+        payType: item.payType ?? null,
+        bio: item.bio ?? null,
+        answers: validateAnswers(category, item.answers),
+        position,
+      };
+    }),
+  );
+}
+type ResolvedCategory = Awaited<ReturnType<typeof resolveCategories>>[number];
+
+/**
+ * The single-profession columns older app versions (and search) still read
+ * are kept as a mirror of the headline category.
+ */
+function legacyMirror(primary: ResolvedCategory) {
+  return {
+    profession: primary.name,
+    experienceLevel: primary.experienceLevel,
+    expectedRate: primary.rate,
+    expectedPayType: primary.payType,
+  };
+}
+
+/** Replaces the worker's whole category set (adds, edits, drops, reorders). */
+async function replaceCategories(
+  tx: Prisma.TransactionClient,
+  workerDetailsId: string,
+  categories: ResolvedCategory[],
+) {
+  await tx.workerCategory.deleteMany({
+    where: { workerDetailsId, categoryId: { notIn: categories.map((c) => c.categoryId) } },
+  });
+  for (const { name: _name, ...data } of categories) {
+    await tx.workerCategory.upsert({
+      where: { workerDetailsId_categoryId: { workerDetailsId, categoryId: data.categoryId } },
+      update: data,
+      create: { workerDetailsId, ...data },
+    });
+  }
+}
+
+// FR-PRO-05: editable any time — a worker can switch or add trades whenever,
+// re-entering that trade's experience, rate and answers.
 export async function upsertWorkerDetails(
   userId: string,
   input: z.infer<typeof upsertWorkerDetailsSchema>,
 ) {
   const profile = await getProfileByUserId(userId);
-  return prisma.workerDetails.upsert({
-    where: { profileId: profile.id },
-    update: input,
-    create: { profileId: profile.id, ...input },
+  const { categories, ...fields } = input;
+  const resolved = categories ? await resolveCategories(categories) : null;
+  const data = { ...fields, ...(resolved ? legacyMirror(resolved[0]!) : {}) };
+
+  return prisma.$transaction(async (tx) => {
+    const details = await tx.workerDetails.upsert({
+      where: { profileId: profile.id },
+      update: data,
+      create: {
+        profileId: profile.id,
+        ...data,
+        // The schema guarantees these when categories are absent.
+        profession: data.profession!,
+        experienceLevel: data.experienceLevel!,
+      },
+    });
+    if (resolved) await replaceCategories(tx, details.id, resolved);
+    return tx.workerDetails.findUniqueOrThrow({
+      where: { id: details.id },
+      include: workerDetailsInclude,
+    });
+  });
+}
+
+/** Change just the categories (and their per-category details). */
+export async function putWorkerCategories(
+  userId: string,
+  input: z.infer<typeof putWorkerCategoriesSchema>,
+) {
+  const profile = await getProfileByUserId(userId);
+  if (!profile.workerDetails) {
+    throw new NotFoundError("Set up your worker profile first");
+  }
+  const workerDetailsId = profile.workerDetails.id;
+  const resolved = await resolveCategories(input.categories);
+
+  return prisma.$transaction(async (tx) => {
+    await tx.workerDetails.update({ where: { id: workerDetailsId }, data: legacyMirror(resolved[0]!) });
+    await replaceCategories(tx, workerDetailsId, resolved);
+    return tx.workerDetails.findUniqueOrThrow({
+      where: { id: workerDetailsId },
+      include: workerDetailsInclude,
+    });
   });
 }
 

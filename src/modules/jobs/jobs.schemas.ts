@@ -6,6 +6,11 @@ export const createJobRequestSchema = z
   .object({
     workerId: z.string().uuid().optional(),
     description: z.string().trim().min(1).max(2000),
+    // From GET /categories. Optional only so older app versions keep working;
+    // without one, an open job reaches the map but alerts nobody.
+    categoryId: z.string().trim().min(1).max(60).optional(),
+    // How `budget` is meant: the whole job, or per day / month / hour.
+    payType: z.enum(["ONE_OFF", "DAILY", "MONTHLY", "HOURLY"]).default("ONE_OFF"),
     budget: z.number().positive(),
     timeframe: z.string().trim().min(1).max(120),
     locationLabel: z.string().trim().max(160).optional(),

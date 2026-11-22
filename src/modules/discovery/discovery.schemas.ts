@@ -12,6 +12,8 @@ export const nearbyWorkersQuerySchema = z.object({
   lng: z.coerce.number().min(-180).max(180),
   radiusKm: z.coerce.number().positive().max(200).default(25),
   profession: z.string().trim().min(1).max(80).optional(),
+  // Category id from GET /categories — matches any of a worker's categories.
+  category: z.string().trim().min(1).max(60).optional(),
   minRating: z.coerce.number().min(0).max(5).optional(),
   limit: z.coerce.number().int().positive().max(100).default(50),
 });
@@ -36,5 +38,8 @@ export const nearbyJobsQuerySchema = z.object({
   radiusKm: z.coerce.number().positive().max(200).default(25),
   // Open jobs older than this are hidden — a week-old "fix my tap today" is noise.
   postedWithinDays: z.coerce.number().int().positive().max(365).default(30),
+  // Only jobs in this category. Without it every nearby job is returned —
+  // workers can browse (and share) jobs outside their own trades too.
+  category: z.string().trim().min(1).max(60).optional(),
   limit: z.coerce.number().int().positive().max(100).default(50),
 });
