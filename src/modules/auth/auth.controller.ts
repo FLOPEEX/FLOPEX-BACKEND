@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { prisma } from "../../config/db";
 import * as authService from "./auth.service";
+import { workerDetailsInclude } from "../users/users.service";
 
 function serializeUser(user: { id: string; email: string; isAdmin: boolean }) {
   return { id: user.id, email: user.email, isAdmin: user.isAdmin };
@@ -9,7 +10,7 @@ function serializeUser(user: { id: string; email: string; isAdmin: boolean }) {
 export async function getMe(req: Request, res: Response) {
   const profile = await prisma.profile.findUnique({
     where: { userId: req.user!.id },
-    include: { workerDetails: true, hirerDetails: true },
+    include: { workerDetails: { include: workerDetailsInclude }, hirerDetails: true },
   });
 
   res.json({
